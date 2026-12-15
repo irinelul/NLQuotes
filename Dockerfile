@@ -5,9 +5,9 @@ COPY package*.json ./
 RUN npm ci --include=dev
 COPY . .
 
-ARG TENANT_ID=northernlion
-ENV TENANT_ID=${TENANT_ID}
-RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit
+# Coolify also mounts runtime variables as build secrets. Build a single
+# template for every site. Express replaces the tenant slots per request.
+RUN TENANT_ID=northernlion npm run build && npm prune --omit=dev --ignore-scripts --no-audit --offline
 
 FROM node:26-slim
 WORKDIR /app

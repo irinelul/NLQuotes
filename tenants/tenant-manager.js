@@ -31,8 +31,17 @@ for (const file of fs.readdirSync(__dirname).filter(name => name.endsWith('.json
 
 export function getTenantById(id) {
   const tenant = byId.get(id);
-  if (!tenant) throw new Error('Unknown TENANT_ID: ' + id);
+  if (!tenant) throw new Error('Unknown TENANT_ID. Expected one of: ' + [...byId.keys()].join(', '));
   return tenant;
+}
+
+// Secret mounts can preserve quotes and trailing line endings from env files.
+// Resolve the same ID for the HTML, API, and dedicated database fallback.
+export function configuredTenant() {
+  const raw = (process.env.TENANT_ID || '').trim();
+  const id = raw.replace(/^(['"])(.*)\1$/s, '$2').trim().toLowerCase();
+  if (!id) return null;
+  return getTenantById(id);
 }
 
 export function detectTenant(hostname) {
@@ -94,6 +103,6 @@ export function getTenantDatabaseUrl(tenant) {
   const envVar = tenant?.database?.envVar || 'DATABASE_URL';
   // A dedicated deployment can use DATABASE_URL for its one selected site.
   // On a shared server never substitute another site's quote database.
-  const fallback = process.env.TENANT_ID === tenant?.id ? process.env.DATABASE_URL : undefined;
+  const fallback = tenant && configuredTenant()?.id === tenant.id ? process.env.DATABASE_URL : undefined;
   return applyV2DatabaseSuffix(process.env[envVar] || fallback);
 }

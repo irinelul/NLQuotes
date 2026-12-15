@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import pg from 'pg';
-import { getTenantById, getTenantDatabaseUrl } from '../tenants/tenant-manager.js';
+import { configuredTenant, getTenantById, getTenantDatabaseUrl } from '../tenants/tenant-manager.js';
 import { normalizeSearchTerm } from '../utils/searchTerm.js';
 const { Pool } = pg;
 
@@ -90,7 +90,7 @@ function createPool(connectionString) {
   return pool;
 }
 
-const defaultTenant = getTenantById(process.env.TENANT_ID || 'northernlion');
+const defaultTenant = configuredTenant() || getTenantById('northernlion');
 const defaultPool = createPool(getTenantDatabaseUrl(defaultTenant));
 pools.set(defaultTenant.id, defaultPool);
 

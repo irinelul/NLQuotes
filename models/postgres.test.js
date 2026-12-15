@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import quoteModel, { getPoolForTenant } from './postgres.js';
-import { applyV2DatabaseSuffix, getTenantById } from '../tenants/tenant-manager.js';
+import { applyV2DatabaseSuffix, configuredTenant, getTenantById } from '../tenants/tenant-manager.js';
 
 describe('quoteModel v2 normalized videos + quotes queries', () => {
   let pool;
@@ -124,7 +124,7 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
       ],
     });
 
-    const tenant = getTenantById(process.env.TENANT_ID || 'northernlion');
+    const tenant = configuredTenant() || getTenantById('northernlion');
     const channel = tenant.channels.find(c => c.id !== 'all');
     const res = await quoteModel.search({
       searchTerm: '',
