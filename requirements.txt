@@ -25,7 +25,7 @@ pillow==11.0.0
 platformdirs==4.3.7
 psutil==7.0.0
 psycopg2==2.9.10
-Pygments==2.19.1
+Pygments==2.20.0
 PyYAML==6.0.2
 regex==2024.11.6
 requests==2.32.3
