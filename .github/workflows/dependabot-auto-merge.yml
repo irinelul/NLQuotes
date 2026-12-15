@@ -1,0 +1,87 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Wait for CI and Security Audit, then approve and squash-merge patch/minor updates
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+
+            const prUrl = process.env.PR_URL;
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const gh = (args) => execFileSync("gh", args, { encoding: "utf8" });
+
+            (async () => {
+              // Give GitHub Actions a moment to register CI and Security Audit checks.
+              await sleep(15000);
+
+              const deadline = Date.now() + 10 * 60 * 1000;
+              while (Date.now() < deadline) {
+                const pr = JSON.parse(gh(["pr", "view", prUrl, "--json", "statusCheckRollup,state"]));
+                if (pr.state !== "OPEN") {
+                  console.log(`PR is no longer open (${pr.state}); exiting.`);
+                  return;
+                }
+
+                const checks = (pr.statusCheckRollup || []).filter((c) => c.name !== "auto-merge");
+                const verifyCheck = checks.find((c) => c.name === "verify");
+
+                const pending = checks.filter((c) => {
+                  if (c.__typename === "CheckRun") return c.status !== "COMPLETED";
+                  return c.state === "PENDING" || c.state === "EXPECTED";
+                });
+                const failed = checks.filter((c) => {
+                  if (c.__typename === "CheckRun") {
+                    return c.status === "COMPLETED" && !["SUCCESS", "SKIPPED", "NEUTRAL"].includes(c.conclusion);
+                  }
+                  return c.state && !["SUCCESS", "PENDING", "EXPECTED"].includes(c.state);
+                });
+
+                if (failed.length > 0) {
+                  console.error("Checks failed; not auto-merging:", failed.map((c) => `${c.name || c.context}:${c.conclusion || c.state}`).join(", "));
+                  process.exit(1);
+                }
+
+                if (verifyCheck && verifyCheck.status === "COMPLETED" && verifyCheck.conclusion === "SUCCESS" && pending.length === 0) {
+                  console.log("All checks passed:", checks.map((c) => `${c.name || c.context}:${c.conclusion || c.state}`).join(", "));
+                  gh(["pr", "review", "--approve", prUrl]);
+                  gh(["pr", "merge", "--squash", "--delete-branch", prUrl]);
+                  console.log("Approved and squash-merged successfully.");
+                  return;
+                }
+
+                console.log(`Waiting for checks... total=${checks.length}, pending=${pending.length}, verify=${verifyCheck ? `${verifyCheck.status}/${verifyCheck.conclusion}` : "not-started"}`);
+                await sleep(10000);
+              }
+
+              console.error("Timed out waiting for CI checks to pass.");
+              process.exit(1);
+            })().catch((err) => {
+              console.error(err?.stderr || err?.message || err);
+              process.exit(1);
+            });
+          '
