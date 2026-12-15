@@ -131,6 +131,21 @@ test.each(tenants)('$id resolves quoted and padded deployment values consistentl
   }
 });
 
+test.each([
+  ['nlquotes', 'northernlion'],
+  [' "NLQuotes"\r\n', 'northernlion'],
+  ['hivequotes', 'hivemind'],
+])('deployment alias %s selects the canonical %s site and database', (alias, id) => {
+  const tenant = getTenantById(id);
+  vi.stubEnv('TENANT_ID', alias);
+  vi.stubEnv('USE_V2_DB', 'false');
+  vi.stubEnv('DATABASE_URL', 'postgres://localhost/nl');
+  vi.stubEnv('DATABASE_URL_HIVEMIND', 'postgres://localhost/hive');
+  expect(configuredTenant()).toBe(tenant);
+  expect(getTenantDatabaseUrl(configuredTenant())).toBe(process.env[tenant.database.envVar]);
+  expect(embeddedConfig(renderSpaHtml(template, configuredTenant())).id).toBe(id);
+});
+
 test('empty configuration keeps hostname routing and unknown IDs stay private', () => {
   vi.stubEnv('TENANT_ID', '  ""\n');
   expect(configuredTenant()).toBeNull();

@@ -69,6 +69,8 @@ A tenant is a site with its own domain, branding, channel filters, and quote dat
 
 **One site per deployment** — Set `TENANT_ID` to the site’s ID. Express checks its named database variable first and falls back to `DATABASE_URL`.
 
+Existing deployments can keep `TENANT_ID=nlquotes` or `TENANT_ID=hivequotes`. The API returns the canonical IDs `northernlion` and `hivemind` respectively.
+
 **Several domains on one server** — Set `TENANT_ID` to an empty string at runtime and preserve the original `Host` header at the reverse proxy. Set `DATABASE_URL` for Northernlion and a separate named URL for every other site you serve. Unknown hosts resolve to Northernlion.
 
 See the [tenant guide](tenants/README.md) to add a site, change assets, or configure ports.
