@@ -12,7 +12,7 @@ import { rateLimit } from 'express-rate-limit';
 import slowDown from 'express-slow-down';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { detectTenant, getTenantById, getTenantDatabaseUrl, publicTenant } from './tenants/tenant-manager.js';
+import { configuredTenant, detectTenant, getTenantDatabaseUrl, publicTenant } from './tenants/tenant-manager.js';
 import { renderTopicHtml } from './utils/renderTopicHtml.js';
 import { renderRemovedTopicHtml } from './utils/renderGoneHtml.js';
 import { renderVideoHtml } from './utils/renderVideoHtml.js';
@@ -28,7 +28,7 @@ import { renderRobots, tenantPage } from './utils/tenantPage.js';
 import { buildVideoIndex, relatedVideos, archiveLinksFor, monthPath, gamePath } from './utils/videoIndex.js';
 import { renderVideoMonthHtml, renderVideoGameHtml, renderVideoGamesHtml } from './utils/renderVideoArchiveHtml.js';
 
-const pinnedTenant = process.env.TENANT_ID ? getTenantById(process.env.TENANT_ID) : null;
+const pinnedTenant = configuredTenant();
 const defaultTenant = pinnedTenant || detectTenant('localhost');
 if (!getTenantDatabaseUrl(defaultTenant)) {
   throw new Error(`Missing quote database for ${defaultTenant.id} (${defaultTenant.database.envVar})`);

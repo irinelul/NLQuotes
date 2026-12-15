@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
-import { detectTenant, getAllTenants, getTenantById, getTenantDatabaseUrl, publicTenant, validateTenantAssets } from '../tenants/tenant-manager.js';
+import { configuredTenant, detectTenant, getAllTenants, getTenantById, getTenantDatabaseUrl, publicTenant, validateTenantAssets } from '../tenants/tenant-manager.js';
 import { getSpaMetadata } from './spaMetadata.js';
 import { renderSpaHtml } from './renderSpaHtml.js';
 import { renderRobots, tenantPage } from './tenantPage.js';
@@ -124,6 +124,21 @@ test('shared hosts resolve predictably and topic caches are isolated', () => {
 
 afterEach(() => vi.unstubAllEnvs());
 
+test.each(tenants)('$id resolves quoted and padded deployment values consistently', tenant => {
+  for (const value of [tenant.id, ` "${tenant.id.toUpperCase()}"\r\n`, `'${tenant.id}'`]) {
+    vi.stubEnv('TENANT_ID', value);
+    expect(configuredTenant()).toBe(tenant);
+  }
+});
+
+test('empty configuration keeps hostname routing and unknown IDs stay private', () => {
+  vi.stubEnv('TENANT_ID', '  ""\n');
+  expect(configuredTenant()).toBeNull();
+  vi.stubEnv('TENANT_ID', 'invalid-secret-value');
+  expect(configuredTenant).toThrow('Unknown TENANT_ID');
+  expect(configuredTenant).not.toThrow(/invalid-secret-value/);
+});
+
 test('only a dedicated deployment can use DATABASE_URL in place of its missing named database', () => {
   const tenant = getTenantById('hivemind');
   vi.stubEnv('DATABASE_URL', 'postgres://localhost/default');
@@ -131,8 +146,10 @@ test('only a dedicated deployment can use DATABASE_URL in place of its missing n
   vi.stubEnv(tenant.database.envVar, undefined);
   vi.stubEnv('TENANT_ID', undefined);
   expect(getTenantDatabaseUrl(tenant)).toBeUndefined();
-  vi.stubEnv('TENANT_ID', tenant.id);
+  vi.stubEnv('TENANT_ID', ' "HiveMind"\n');
   expect(getTenantDatabaseUrl(tenant)).toBe('postgres://localhost/default');
+  vi.stubEnv('DATABASE_URL_JRE', undefined);
+  expect(getTenantDatabaseUrl(getTenantById('jrequotes'))).toBeUndefined();
   vi.stubEnv(tenant.database.envVar, 'postgres://localhost/hive');
   expect(getTenantDatabaseUrl(tenant)).toBe('postgres://localhost/hive');
 });

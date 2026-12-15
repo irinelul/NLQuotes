@@ -68,7 +68,7 @@ npm run dev
 
 `npm run dev` runs the client and server together. The server uses `PORT`, then the pinned tenant's `port`, then `8080`. The Vite proxy follows the same settings unless `VITE_API_PORT` or `API_PORT` is set.
 
-For production, run `npm run build` followed by `npm start`. Docker defaults to `TENANT_ID=northernlion`. Set the build argument for a different default. Express uses the runtime value even if it differs from the build. An unknown ID fails startup or build.
+For production, run `npm run build` followed by `npm start`. Docker builds one shared template even when Coolify mounts `TENANT_ID` as a build secret. Set `TENANT_ID` at runtime to select the site. The image defaults to `northernlion`. Express ignores surrounding whitespace, matching quotes and letter case. Unknown IDs stop startup to avoid serving the wrong database.
 
 A pinned deployment uses its configured database URL first and can use `DATABASE_URL` when the named variable is absent.
 
