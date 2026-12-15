@@ -1,13 +1,12 @@
 import styles from './Disclaimer.module.css';
-import { IS_NORTHERNLION } from '../../config/tenant';
+import { IS_NORTHERNLION, TENANT } from '../../config/tenant';
 
 /* eslint-disable react/no-unescaped-entities */
 
 const Disclaimer = () => {
-  // Use hard-bound tenant config (resolved at build time, no flickering)
   const isNorthernlion = IS_NORTHERNLION;
   
-  // Tenant-aware examples (hard-bound at import time)
+  // Tenant-aware examples
   const flexibleExample1 = isNorthernlion 
     ? '🔍 Mahdi vacation → Finds: "Mahdi is on vacation", "vacation with Mahdi"'
     : '🔍 music video → Finds: "music in the video", "video with music"';
@@ -31,6 +30,8 @@ const Disclaimer = () => {
           Our tool uses AI transcription to search through videos. Due to the nature of speech recognition,
           some words might be transcribed differently than expected. Here are some tips to improve your search:
         </p>
+
+        {TENANT.texts?.disclaimer && <p>{TENANT.texts.disclaimer}</p>}
 
         <div className={styles.tips}>
           <div className={styles.tip}>

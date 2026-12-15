@@ -22,13 +22,12 @@
 }
 
 .logoContainer {
-    cursor: pointer;
-    transition: transform 0.2s ease;
-    margin-bottom: 2rem;
-    text-align: center;
+    width: fit-content;
     padding: 0.5rem;
     border-radius: 12px;
-    transition: all 0.3s ease;
+    cursor: pointer;
+    margin-bottom: 2rem;
+    transition: background-color 0.3s ease;
 }
 
 .logoContainer:hover {
@@ -36,12 +35,12 @@
 }
 
 .logoContainer img {
-    height: 125px;
-    width: 156.25px;
-    will-change: filter;
-    transition: all 0.3s ease;
-    object-fit: contain;
+    display: block;
+    height: 120px;
+    width: auto;
     aspect-ratio: 1.25;
+    object-fit: contain;
+    transition: transform 0.2s ease;
 }
 
 .logoContainer img:hover {
@@ -162,10 +161,6 @@
     outline: none;
     border-color: var(--primary-color);
     box-shadow: 0 0 0 2px rgba(192, 192, 192, 0.2);
-}
-
-.resetButton {
-    margin-left: 0.5rem;
 }
 
 /* Radio group */
@@ -329,29 +324,15 @@
     }
 
     .logoContainer {
-        background-color: var(--background-color);
-        width: 100%;
-        text-align: center;
         padding: 15px 0;
-        z-index: 100;
+        background-color: var(--background-color);
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-        /* Must equal the rendered height (img 95px + 30px container
-           padding) so the space is reserved pre-load (no CLS). */
-        min-height: 125px;
+        z-index: 100;
         margin-bottom: 0;
     }
 
     .logoContainer img {
         height: 95px;
-        width: auto;
-        display: block;
-        margin: 0 auto;
-        cursor: pointer;
-        transition: transform 0.2s ease;
-    }
-
-    .logoContainer img:hover {
-        transform: scale(1.05);
     }
 
     .inputContainer {
@@ -380,26 +361,6 @@
 
 /* Desktop responsive styles */
 @media (min-width: 769px) {
-    .logoContainer {
-        margin-bottom: 2rem;
-        cursor: pointer;
-        /* Must equal the rendered height (img 120px + 1rem container
-           padding) so the space is reserved pre-load (no CLS). */
-        min-height: 136px;
-    }
-
-    .logoContainer img {
-        height: 120px;
-        width: auto;
-        display: block;
-        margin: 0 auto;
-        transition: transform 0.2s ease;
-    }
-
-    .logoContainer img:hover {
-        transform: scale(1.05);
-    }
-
     .radioGroup {
         display: flex;
         gap: 15px;

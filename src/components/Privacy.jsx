@@ -6,8 +6,7 @@ import styles from './Privacy.module.css';
 const Privacy = () => {
   const navigate = useNavigate();
   const { isOptedOut, toggleOptOut } = useAnalyticsOptOut();
-  // Use build-time tenant config (no runtime checks needed)
-  const siteName = TENANT.displayName || TENANT.metadata?.siteName || 'NL Quotes';
+  const siteName = TENANT.metadata?.siteName || TENANT.displayName;
 
   const handleBack = () => {
     navigate('/');

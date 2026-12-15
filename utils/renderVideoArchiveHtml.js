@@ -1,21 +1,15 @@
+import { escapeHtml, resolveSite, renderArchiveLink, renderSiteHeader } from './tenantPage.js';
 import { toDateOnly as isoDate } from './dateOnly.js';
 import { inlineJson } from './inlineJson.js';
 import { monthLabel, monthPath, gamePath } from './videoIndex.js';
-
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 const num = (n) => Number(n || 0).toLocaleString('en-US');
 
 // Shared shell for the archive pages (a month, a game, the games directory).
 // crumbs: [{ name, path }] from the site root down to the page itself.
-function shell({ title, description, canonical, heading, intro, crumbs, body, siteBaseUrl }) {
+function shell({ title, description, canonical, heading, intro, crumbs, body, site }) {
+  const { siteBaseUrl, siteName, favicon } = site;
+  crumbs = [{ name: siteName, path: '/' }, ...crumbs];
   const breadcrumbLd = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -31,6 +25,7 @@ function shell({ title, description, canonical, heading, intro, crumbs, body, si
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="${escapeHtml(favicon)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
   <link rel="canonical" href="${canonical}" />
@@ -94,13 +89,7 @@ function shell({ title, description, canonical, heading, intro, crumbs, body, si
 </head>
 <body>
 
-  <header class="site-header">
-    <a href="${siteBaseUrl}/">
-      <img src="${siteBaseUrl}/nlquotes/nlquotes.svg" alt="NLQuotes" class="site-logo" width="28" height="32"
-           onerror="this.src='${siteBaseUrl}/nlquotes/NLogo.png'" />
-    </a>
-    <a href="${siteBaseUrl}/" class="site-name">NLQuotes</a>
-  </header>
+  ${renderSiteHeader(site)}
 
   <main class="page">
     <nav class="crumbs" aria-label="Breadcrumb">${crumbsHtml}</nav>
@@ -108,9 +97,9 @@ function shell({ title, description, canonical, heading, intro, crumbs, body, si
     <p class="sub">${escapeHtml(intro)}</p>
     ${body}
     <footer class="site-footer">
-      <a href="${siteBaseUrl}/">&larr; Back to NLQuotes</a>
+      <a href="${siteBaseUrl}/">&larr; Back to ${escapeHtml(siteName)}</a>
       <a href="${siteBaseUrl}/videos">Latest videos</a>
-      <a href="${siteBaseUrl}/videos/games">Browse by game</a>
+      ${renderArchiveLink(site)}
     </footer>
   </main>
 
@@ -134,11 +123,12 @@ function videoRows(videos, siteBaseUrl, { showGame = true } = {}) {
   }).join('');
 }
 
-const HOME = { name: 'NLQuotes', path: '/' };
 const VIDEOS = { name: 'Videos', path: '/videos' };
 
 /** Every video uploaded in one calendar month. newer/older are adjacent 'YYYY-MM' keys. */
-export function renderVideoMonthHtml({ ym, videos, newer = null, older = null, siteBaseUrl, creator = null }) {
+export function renderVideoMonthHtml({ ym, videos, newer = null, older = null, ...options }) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator } = site;
   const label = monthLabel(ym);
   const who = creator || 'Video';
   const nav = (newer || older) ? '<nav class="prev-next" aria-label="Other months">'
@@ -147,19 +137,21 @@ export function renderVideoMonthHtml({ ym, videos, newer = null, older = null, s
     + '</nav>' : '';
 
   return shell({
-    title: `${who} videos from ${label} — transcripts & quotes | NLQuotes`,
+    title: `${who} videos from ${label} — transcripts & quotes | ${siteName}`,
     description: `All ${num(videos.length)} ${creator ? `${creator} ` : ''}videos uploaded in ${label}, each with a full searchable transcript and timestamps that link straight to YouTube.`,
     canonical: `${siteBaseUrl}${monthPath(ym)}`,
     heading: `${who} videos from ${label}`,
     intro: `${num(videos.length)} videos uploaded in ${label}, each with a full searchable transcript.`,
-    crumbs: [HOME, VIDEOS, { name: label, path: monthPath(ym) }],
+    crumbs: [VIDEOS, { name: label, path: monthPath(ym) }],
     body: `<ul class="video-list">${videoRows(videos, siteBaseUrl)}</ul>${nav}`,
-    siteBaseUrl,
+    site,
   });
 }
 
 /** Every video of one game, newest first. */
-export function renderVideoGameHtml({ game, videos, siteBaseUrl, creator = null }) {
+export function renderVideoGameHtml({ game, videos, ...options }) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator } = site;
   const who = creator ? `${creator} ` : '';
   // Facts about this game's run of videos, so the page says something no other
   // game page does. videos is newest first.
@@ -171,31 +163,34 @@ export function renderVideoGameHtml({ game, videos, siteBaseUrl, creator = null 
     ? (first === last ? `, uploaded in ${monthLabel(first)}` : `, uploaded between ${monthLabel(first)} and ${monthLabel(last)}`)
     : '';
   return shell({
-    title: `${who}${game.name} videos — transcripts & quotes | NLQuotes`,
+    title: `${who}${game.name} videos — transcripts & quotes | ${siteName}`,
     description: `All ${num(videos.length)} ${who}${game.name} video${one ? '' : 's'} with full searchable transcripts. Every line links straight to that moment on YouTube.`,
     canonical: `${siteBaseUrl}${gamePath(game.slug)}`,
     heading: `${who}${game.name} videos`,
     intro: `${num(videos.length)} ${game.name} video${one ? '' : 's'}${span}, newest first — ${num(lines)} transcribed lines in all, each one linked to its moment in the video.`,
-    crumbs: [HOME, VIDEOS, { name: 'Games', path: '/videos/games' }, { name: game.name, path: gamePath(game.slug) }],
+    crumbs: [VIDEOS, { name: site.archive.title, path: '/videos/games' }, { name: game.name, path: gamePath(game.slug) }],
     body: `<ul class="video-list">${videoRows(videos, siteBaseUrl, { showGame: false })}</ul>`,
-    siteBaseUrl,
+    site,
   });
 }
 
 /** Directory of every game that has a page. games: [{ slug, name, count }] alphabetical. */
-export function renderVideoGamesHtml({ games, siteBaseUrl, creator = null }) {
+export function renderVideoGamesHtml({ games, ...options }) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator } = site;
   const who = creator ? `${creator} ` : '';
-  const heading = who ? `${who}videos by game` : 'Videos by game';
+  const { label, plural } = site.archive;
+  const heading = `${who ? who + 'videos' : 'Videos'} by ${label}`;
   const items = games.map((g) =>
     `<li><a href="${siteBaseUrl}${gamePath(g.slug)}"><span>${escapeHtml(g.name)}</span><span class="count">${num(g.count)}</span></a></li>`).join('');
   return shell({
-    title: `${heading} — transcripts & quotes | NLQuotes`,
-    description: `Browse ${who}video transcripts by game: ${num(games.length)} games, every video with a full searchable transcript.`,
+    title: `${heading} — transcripts & quotes | ${siteName}`,
+    description: `Browse ${who}video transcripts by ${label}: ${num(games.length)} ${plural}, every video with a full searchable transcript.`,
     canonical: `${siteBaseUrl}/videos/games`,
     heading,
-    intro: `${num(games.length)} games. Pick one to see every video and its transcript.`,
-    crumbs: [HOME, VIDEOS, { name: 'Games', path: '/videos/games' }],
+    intro: `${num(games.length)} ${plural}. Pick one to see every video and its transcript.`,
+    crumbs: [VIDEOS, { name: site.archive.title, path: '/videos/games' }],
     body: `<ul class="game-list">${items}</ul>`,
-    siteBaseUrl,
+    site,
   });
 }

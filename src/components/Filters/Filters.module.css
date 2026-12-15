@@ -104,7 +104,6 @@
         border: 2px solid var(--border-color);
         transform: translateY(-1px);
         box-shadow: none;
-        background-color: rgba(192, 192, 192, 0.1);
 
         &::before {
             opacity: 1;

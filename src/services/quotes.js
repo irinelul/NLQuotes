@@ -13,31 +13,9 @@ const requestConfig = () => ({
     }
 });
 
-const getAll = async (searchTerm, page, strict, selectedValue, selectedMode, year, sortOrder, gameName) => {
-    try {
-        const response = await axios.get('/api', {
-            ...requestConfig(),
-            params: {
-                search: searchTerm || '',
-                page: page || 1,
-                strict: strict,
-                channel: selectedValue || 'all',
-                selectedMode: selectedMode || 'searchText',
-                year: year || '',
-                sort: sortOrder || 'default',
-                game: gameName || 'all'
-            }
-        });
-
-        return {
-            data: response.data.data || [],
-            total: response.data.total || 0,
-            totalQuotes: response.data.totalQuotes || 0
-        };
-    } catch (error) {
-        console.error('Error fetching quotes:', error);
-        throw error;
-    }
+const getAll = async (params) => {
+    const { data } = await axios.get('/api', { ...requestConfig(), params });
+    return data;
 };
 
 const flagQuote = async (quoteData) => {

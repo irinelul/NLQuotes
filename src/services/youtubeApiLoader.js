@@ -82,7 +82,7 @@ export function unregisterPlayer(player) {
 }
 
 // Clean up stale/destroyed players from registry
-export function cleanupRegistry() {
+function cleanupRegistry() {
   const validPlayers = [];
   playerRegistry.forEach(player => {
     if (player && typeof player.getPlayerState === 'function') {

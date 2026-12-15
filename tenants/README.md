@@ -19,8 +19,7 @@ This application supports multiple tenants, each with their own branding, metada
     "logo": "/mytenant-logo.svg",
     "logoFallback": "/mytenant-logo.png",
     "favicon": "/mytenant-favicon.svg",
-    "primaryColor": "#FF5733",
-    "theme": "mytenant"
+    "primaryColor": "#FF5733"
   },
   
   "metadata": {
@@ -38,8 +37,7 @@ This application supports multiple tenants, each with their own branding, metada
     "disclaimer": "This site is not affiliated with...",
     "totalQuotesLabel": "Total quotes found:",
     "noResultsMessage": "No quotes found.",
-    "loadingMessage": "Loading...",
-    "errorMessage": "Unable to connect to database."
+    "loadingMessage": "Loading..."
   },
   
   "channels": [
@@ -55,62 +53,31 @@ This application supports multiple tenants, each with their own branding, metada
 }
 ```
 
-3. Set the environment variable for the tenant's database:
-   - Add `MYTENANT_DATABASE_URL=postgres://...` to your `.env` file
-   - Or set it in your deployment environment
+3. Place local images under `public/`. Match the filename and case exactly. The build checks every tenant's logo, fallback, icon, and social image. The first hostname is the canonical domain. Put any wildcard aliases after it.
+4. Configure the database variable named by `database.envVar`. Use `dbValue` on a channel when the stored value differs from its display name.
+5. Run `npm run build` and restart Express. No client-side tenant registry is needed.
 
-4. Deploy the tenant config file and restart the server
+## Running one site
 
-## Tenant Detection
+Set `TENANT_ID` in the environment used by both Vite and Express. For example, in PowerShell, with the database URL in `.env`, run
 
-Tenants are detected automatically based on the request hostname. The system:
-1. Checks for an exact hostname match
-2. Falls back to wildcard matching (e.g., `*.example.com`)
-3. Falls back to the default tenant (`northernlion`)
-
-## Database Configuration
-
-- Each tenant can have its own PostgreSQL database for quotes
-- Analytics always uses the shared `ANALYTICS_DATABASE_URL`
-- If a tenant doesn't specify a database env var, it falls back to `DATABASE_URL`
-
-## Port Configuration
-
-Each tenant can specify a port in their config:
-```json
-{
-  "port": 3000
-}
+```powershell
+$env:TENANT_ID = 'hivemind'
+npm run dev
 ```
 
-**Development Mode:**
-- Set `PORT=3000` to run backend on port 3000
-- Set `VITE_API_PORT=3000` (or `API_PORT=3000`) to tell Vite proxy where backend is
-- Frontend uses relative URLs (`/api`, `/analytics`) which work with Vite proxy
+`npm run dev` runs the client and server together. The server uses `PORT`, then the pinned tenant's `port`, then `8080`. The Vite proxy follows the same settings unless `VITE_API_PORT` or `API_PORT` is set.
 
-**Example for hivemind tenant:**
-```bash
-# Terminal 1 - Backend
-TENANT_ID=hivemind PORT=3000 npm run dev:server
+For production, run `npm run build` followed by `npm start`. Docker defaults to `TENANT_ID=northernlion`. Set the build argument for a different default. Express uses the runtime value even if it differs from the build. An unknown ID fails startup or build.
 
-# Terminal 2 - Frontend  
-VITE_API_PORT=3000 npm run dev:client
-```
+A pinned deployment uses its configured database URL first and can use `DATABASE_URL` when the named variable is absent.
 
-Or use concurrently:
-```bash
-TENANT_ID=hivemind PORT=3000 VITE_API_PORT=3000 npm run dev
-```
+## Serving several domains from one build
 
-**Production:**
-- Frontend and backend typically run on same domain/port
-- Relative URLs work automatically
-- No port configuration needed
+Leave `TENANT_ID` unset or empty at runtime. Forward the original `Host` header and route HTML, `/robots.txt`, and API requests through Express. It checks exact domains before wildcard aliases. Localhost and unrecognized hosts use `northernlion`. Ports, query parameters, and client-supplied tenant headers do not select a site.
 
-## Frontend Integration
+Set `DATABASE_URL` for Northernlion and each additional site's named database variable. In shared mode a missing named variable leaves that site's quote database unavailable. Analytics uses the site's quote pool too.
 
-The frontend automatically fetches tenant configuration from `/api/tenant` and:
-- Updates page title and meta tags
-- Updates favicon
-- Uses tenant-specific logos, texts, and branding
-- All components use the `useTenant()` hook to access tenant config
+Vite writes a standalone home page and `robots.txt` for the build tenant, defaulting to Northernlion. Express fills the marked HTML sections with the requested site's metadata and public configuration before React loads. Keep those markers in the build. React uses the same configuration for the whole page lifetime. `/api/tenant` exposes the same public fields for diagnostics.
+
+Express renders eligible topics on demand and caches them under `dist/.topics/<tenant-id>/`. The committed allowlist in `utils/topic-allowlist.json` controls which terms qualify. Other topic URLs return HTTP 410.

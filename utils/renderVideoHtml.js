@@ -1,14 +1,6 @@
+import { escapeHtml, resolveSite, renderSiteHeader } from './tenantPage.js';
 import { toDateOnly as isoDate, toIsoDateTime } from './dateOnly.js';
 import { inlineJson } from './inlineJson.js';
-
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 function stripSimpleTags(str) {
   return String(str).replace(/<[^>]*>/g, '');
@@ -141,8 +133,8 @@ function renderRelated(related, siteBaseUrl) {
 // visible links and as BreadcrumbList structured data. The game is the more
 // meaningful parent, so it wins the structured trail when there is one.
 // archive: { month: { label, path } | null, game: { name, path } | null }
-function renderCrumbs(archive, siteBaseUrl, canonical, displayTitle) {
-  const trail = [{ name: 'NLQuotes', path: '/' }, { name: 'Videos', path: '/videos' }];
+function renderCrumbs(archive, siteBaseUrl, canonical, displayTitle, siteName) {
+  const trail = [{ name: siteName, path: '/' }, { name: 'Videos', path: '/videos' }];
   if (archive?.game) trail.push({ name: archive.game.name, path: archive.game.path });
   else if (archive?.month) trail.push({ name: archive.month.label, path: archive.month.path });
 
@@ -164,14 +156,33 @@ function renderCrumbs(archive, siteBaseUrl, canonical, displayTitle) {
   return { html, jsonLd };
 }
 
-export function renderVideoHtml({ videoId, title, channel, uploadDate, gameName, totalQuotes, quotes, siteBaseUrl, indexable = true, creator = null, related = null, archive = null, durationSeconds = null, sharedAt = null, titleQualifier = '' }) {
+export function renderVideoHtml({
+  videoId,
+  title,
+  channel,
+  uploadDate,
+  gameName,
+  totalQuotes,
+  quotes,
+  indexable = true,
+  durationSeconds = null,
+  sharedAt = null,
+  titleQualifier = '',
+  related = null,
+  archive = null,
+  ...options
+}) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator, favicon } = site;
   const safeId = encodeURIComponent(videoId);
   const canonical = `${siteBaseUrl}/video/${safeId}`;
   const ytUrl = `https://www.youtube.com/watch?v=${safeId}`;
   const thumbnail = `https://i.ytimg.com/vi/${safeId}/hqdefault.jpg`;
   const displayTitle = title || 'Untitled video';
   const safeTitle = escapeHtml(displayTitle);
-  const safeQualifiedTitle = titleQualifier ? escapeHtml(`${displayTitle} (${titleQualifier})`) : safeTitle;
+  const qualifiedTitle = titleQualifier ? `${displayTitle} (${titleQualifier})` : displayTitle;
+  const safeQualifiedTitle = escapeHtml(qualifiedTitle);
+  const safeSiteName = escapeHtml(siteName);
   const published = isoDate(uploadDate);
   // Structured data needs the timestamp form; the visible meta line stays date-only.
   const publishedDateTime = toIsoDateTime(uploadDate);
@@ -271,7 +282,7 @@ export function renderVideoHtml({ videoId, title, channel, uploadDate, gameName,
   };
 
   const relatedHtml = renderRelated(related, siteBaseUrl);
-  const crumbs = renderCrumbs(archive, siteBaseUrl, canonical, displayTitle);
+  const crumbs = renderCrumbs(archive, siteBaseUrl, canonical, displayTitle, siteName);
 
   const metaBits = [
     channel ? `<span>${escapeHtml(channel)}</span>` : '',
@@ -283,15 +294,16 @@ export function renderVideoHtml({ videoId, title, channel, uploadDate, gameName,
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="${escapeHtml(favicon)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="${indexable
     ? 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'
     : 'noindex,follow'}" />
   <link rel="canonical" href="${canonical}" />
-  <title>${safeQualifiedTitle} — ${titleSuffix} | NLQuotes</title>
+  <title>${safeQualifiedTitle} — ${titleSuffix} | ${safeSiteName}</title>
   <meta name="description" content="${safeDescription}" />
   <meta property="og:type" content="video.other" />
-  <meta property="og:site_name" content="NLQuotes" />
+  <meta property="og:site_name" content="${safeSiteName}" />
   <meta property="og:url" content="${shareUrl}" />
   <meta property="og:title" content="${shareTitle}" />
   <meta property="og:description" content="${shareDescription}" />
@@ -449,13 +461,7 @@ export function renderVideoHtml({ videoId, title, channel, uploadDate, gameName,
 </head>
 <body>
 
-  <header class="site-header">
-    <a href="${siteBaseUrl}/">
-      <img src="${siteBaseUrl}/nlquotes/nlquotes.svg" alt="NLQuotes" class="site-logo" width="28" height="32"
-           onerror="this.src='${siteBaseUrl}/nlquotes/NLogo.png'" />
-    </a>
-    <a href="${siteBaseUrl}/" class="site-name">NLQuotes</a>
-  </header>
+  ${renderSiteHeader(site)}
 
   <main class="page">
 
@@ -487,7 +493,7 @@ ${momentHtml}
     ${relatedHtml}
 
     <footer class="site-footer">
-      <a href="${siteBaseUrl}/">&larr; Back to NLQuotes</a>
+      <a href="${siteBaseUrl}/">&larr; Back to ${safeSiteName}</a>
       <a href="${siteBaseUrl}/videos">Latest videos</a>
     </footer>
 

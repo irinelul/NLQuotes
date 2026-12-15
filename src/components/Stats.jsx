@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../hooks/useTheme';
-import { useTenant } from '../hooks/useTenant';
-import { TENANT as TENANT_CONFIG, IS_HIVEMIND } from '../config/tenant';
+import { TENANT as tenant, IS_NORTHERNLION } from '../config/tenant';
 import styles from './Stats.module.css';
 
 // Public Metabase dashboard (view-only, aggregate data) embedded in the page.
@@ -149,36 +148,23 @@ const MetabaseDashboard = ({ url, theme, siteName }) => {
 const Stats = () => {
   const navigate = useNavigate();
   const { theme } = useTheme();
-  const { tenant, loading: tenantLoading } = useTenant();
-
-  // Wait for tenant to load before rendering
-  if (tenantLoading) {
-    return (
-      <div className={styles.statsContainer}>
-        <h1>Loading...</h1>
-      </div>
-    );
-  }
-
   const metabaseUrl = tenant?.metabase?.publicDashboardUrl || null;
 
-  // Tenant-aware text
-  const siteName = TENANT_CONFIG.displayName || TENANT_CONFIG.metadata?.siteName || 'NLQuotes';
+  const siteName = tenant.metadata?.siteName || tenant.displayName;
   const statsTitle = `${siteName} Statistics`;
-  const isHiveQuotes = IS_HIVEMIND;
 
   return (
     <div className={styles.statsContainer}>
       <div className={styles.titleSection}>
         <h1 className={styles.dashboardTitle}>{statsTitle}</h1>
         <div className={styles.statsSummary}>
-          {!isHiveQuotes && tenant?.channels && (
+          {IS_NORTHERNLION && tenant.channels && (
             <>
               {tenant.channels.find(c => c.id === 'librarian') && (
-                <p>Librarian has indexed 1,135 videos (Some older NLSS vids are assigned to Librarian but on different channel)</p>
+                <p>Librarian has indexed 1,270 videos (Some older NLSS vids are assigned to Librarian but on different channel)</p>
               )}
               {tenant.channels.find(c => c.id === 'northernlion') && (
-                <p>NL has 21,951 videos</p>
+                <p>NL has 22,604 videos</p>
               )}
             </>
           )}

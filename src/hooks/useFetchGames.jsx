@@ -1,9 +1,11 @@
 
 import { useEffect, useState } from 'react';
+import { TENANT } from '../config/tenant';
 
 export const useFetchGames = () => {
     const [games, setGames] = useState([]);
     useEffect(() => {
+        if (TENANT.gameFilter?.enabled === false) return;
         let cancelled = false;
         // Plain cached fetch: /api/games sets Cache-Control/ETag itself, so the
         // browser reuses the hour-long cache instead of refetching the full

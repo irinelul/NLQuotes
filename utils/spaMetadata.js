@@ -5,9 +5,9 @@ const NOINDEX = 'noindex,follow';
 export function getSpaMetadata(pathname, searchParams, tenant) {
   const path = pathname.replace(/\/+$/, '') || '/';
   const route = path.toLowerCase();
-  const siteName = tenant?.metadata?.siteName || tenant?.displayName || 'NLQuotes';
-  const creator = tenant?.name || 'Northernlion';
-  const base = `https://${tenant?.hostnames?.[0] || 'nlquotes.com'}`;
+  const siteName = tenant.metadata?.siteName || tenant.displayName;
+  const creator = tenant.name;
+  const base = `https://${tenant.hostnames[0]}`;
   const isHome = route === '/' && !SEARCH_PARAMS.some((key) => searchParams.get(key));
 
   if (isHome) {

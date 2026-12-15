@@ -6,7 +6,7 @@
 // Respects the privacy-page opt-out (localStorage 'analytics_opt_out'),
 // Do Not Track, and Global Privacy Control.
 
-export function isOptedOut() {
+function isOptedOut() {
     try {
         if (localStorage.getItem('analytics_opt_out') === 'true') return true;
     } catch {

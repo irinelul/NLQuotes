@@ -1,3 +1,4 @@
+import { escapeHtml, resolveSite, renderArchiveLink, renderSiteHeader } from './tenantPage.js';
 import { toDateOnly as isoDate } from './dateOnly.js';
 import { monthPath } from './videoIndex.js';
 
@@ -7,7 +8,8 @@ const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 // whole back catalogue two clicks from the hub: without it the only route to
 // an old video is walking the numbered pages one window at a time.
 // months: [{ ym: 'YYYY-MM', count }] newest first.
-function renderBrowse(months, gameCount, siteBaseUrl) {
+function renderBrowse(months, gameCount, site) {
+  const { siteBaseUrl, archive } = site;
   if (!months?.length) return '';
   const byYear = new Map();
   for (const m of months) {
@@ -23,20 +25,10 @@ function renderBrowse(months, gameCount, siteBaseUrl) {
   return `
     <section class="browse">
       <h2>Browse the archive</h2>
-      ${gameCount ? `<p class="sub"><a href="${siteBaseUrl}/videos/games">Browse by game</a> &middot; ${Number(gameCount).toLocaleString('en-US')} games</p>` : ''}
+      ${gameCount && archive.enabled ? `<p class="sub">${renderArchiveLink(site)} &middot; ${Number(gameCount).toLocaleString('en-US')} ${escapeHtml(archive.plural)}</p>` : ''}
       ${rows}
     </section>`;
 }
-
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 
 const pagePath = (n) => (n <= 1 ? '/videos' : `/videos/page/${n}`);
 
@@ -47,13 +39,25 @@ const pagePath = (n) => (n <= 1 ? '/videos' : `/videos/page/${n}`);
  * "Discovered - currently not indexed". Internal links are what actually get
  * pages crawled, so every indexable video is reachable from here in a few hops.
  */
-export function renderVideosHubHtml({ videos, page, totalPages, totalVideos, siteBaseUrl, months = [], gameCount = 0 }) {
+export function renderVideosHubHtml({
+  videos,
+  page,
+  totalPages,
+  totalVideos,
+  months = [],
+  gameCount = 0,
+  ...options
+}) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator, favicon } = site;
   const canonical = `${siteBaseUrl}${pagePath(page)}`;
+  const safeSiteName = escapeHtml(siteName);
+  const safeCreatorName = escapeHtml(creator);
   // "Latest", not "All": this lists the current rollout batch (videos newer than
   // VIDEO_INDEX_SINCE), not the full 23k archive. Calling it "All videos" would
   // be wrong for users and for Google.
   const description =
-    `The ${Number(totalVideos || 0).toLocaleString()} most recent Northernlion videos with full searchable transcripts` +
+    `The ${Number(totalVideos || 0).toLocaleString()} most recent ${creator} videos with full searchable transcripts` +
     (totalPages > 1 ? ` (page ${page} of ${totalPages})` : '') + '.';
 
   const rowsHtml = videos.map((v) => {
@@ -95,12 +99,13 @@ export function renderVideosHubHtml({ videos, page, totalPages, totalVideos, sit
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="${escapeHtml(favicon)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
   <link rel="canonical" href="${canonical}" />
   ${page > 1 ? `<link rel="prev" href="${siteBaseUrl}${pagePath(page - 1)}" />` : ''}
   ${page < totalPages ? `<link rel="next" href="${siteBaseUrl}${pagePath(page + 1)}" />` : ''}
-  <title>Latest videos${totalPages > 1 ? ` (page ${page} of ${totalPages})` : ''} — NLQuotes</title>
+  <title>Latest videos${totalPages > 1 ? ` (page ${page} of ${totalPages})` : ''} — ${safeSiteName}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -159,17 +164,11 @@ export function renderVideosHubHtml({ videos, page, totalPages, totalVideos, sit
 </head>
 <body>
 
-  <header class="site-header">
-    <a href="${siteBaseUrl}/">
-      <img src="${siteBaseUrl}/nlquotes/nlquotes.svg" alt="NLQuotes" class="site-logo" width="28" height="32"
-           onerror="this.src='${siteBaseUrl}/nlquotes/NLogo.png'" />
-    </a>
-    <a href="${siteBaseUrl}/" class="site-name">NLQuotes</a>
-  </header>
+  ${renderSiteHeader(site)}
 
   <main class="page">
     <h1>Latest videos</h1>
-    <p class="sub">The ${Number(totalVideos || 0).toLocaleString()} most recent Northernlion videos with full searchable transcripts. Every timestamp links straight to that moment on YouTube.</p>
+    <p class="sub">The ${Number(totalVideos || 0).toLocaleString()} most recent ${safeCreatorName} videos with full searchable transcripts. Every timestamp links straight to that moment on YouTube.</p>
 
     <ul class="video-list">
       ${rowsHtml || '<li class="video-row"><span class="video-meta">No videos available.</span></li>'}
@@ -180,11 +179,11 @@ export function renderVideosHubHtml({ videos, page, totalPages, totalVideos, sit
       ${numbered.join('')}
       ${nextLink}
     </nav>
-    ${renderBrowse(months, gameCount, siteBaseUrl)}
+    ${renderBrowse(months, gameCount, site)}
 
     <footer class="site-footer">
-      <a href="${siteBaseUrl}/">&larr; Back to NLQuotes</a>
-      <a href="${siteBaseUrl}/videos/games">Browse by game</a>
+      <a href="${siteBaseUrl}/">&larr; Back to ${safeSiteName}</a>
+      ${renderArchiveLink(site)}
     </footer>
   </main>
 

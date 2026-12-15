@@ -2,9 +2,6 @@ import crypto from 'crypto';
 import { getPoolForTenant } from './postgres.js';
 import { categorizeReferrer } from './referrer.js';
 
-// Convenience re-export so callers can import everything from one module.
-export { categorizeReferrer } from './referrer.js';
-
 // In-house privacy-friendly analytics (see migrations/003_create_analytics_events.sql).
 // Every write here is fire-and-forget: analytics must never slow down or break
 // a user-facing request, so callers do NOT await and all errors are swallowed
@@ -38,7 +35,7 @@ const CLIENT_EVENT_TYPES = new Set([
 // A request is trackable unless the user opted out on the privacy page
 // (the frontend then sends X-NLQ-Opt-Out) or the browser broadcasts
 // Do Not Track / Global Privacy Control.
-export function shouldTrack(req) {
+function shouldTrack(req) {
     if (req.get('x-nlq-opt-out') === '1') return false;
     if (req.get('dnt') === '1') return false;
     if (req.get('sec-gpc') === '1') return false;
@@ -95,7 +92,7 @@ async function visitorHash(req, pool, tenantId) {
 
 // ---- user agent parsing (coarse on purpose — device class, not fingerprint) --
 
-export function parseUserAgent(ua = '') {
+function parseUserAgent(ua = '') {
     let device = 'desktop';
     if (/ipad|tablet/i.test(ua)) device = 'tablet';
     else if (/mobi|iphone|android.*mobile/i.test(ua)) device = 'mobile';
@@ -168,7 +165,7 @@ function requestContext(req) {
 // API calls, so server-logged events join the same session as the client ones.
 // Only a UUID is accepted; anything else is dropped rather than stored.
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function sessionIdFrom(req) {
+function sessionIdFrom(req) {
     const sid = req.get('x-nlq-session');
     return sid && SESSION_ID_RE.test(sid) ? sid.toLowerCase() : null;
 }
@@ -180,7 +177,13 @@ export function logServerEvent(req, event) {
     const ctx = requestContext(req);
     if (ctx.device === 'bot') return;
     const tenant = req.tenant;
-    const pool = getPoolForTenant(tenant);
+    let pool;
+    try {
+        pool = getPoolForTenant(tenant);
+    } catch (error) {
+        console.error('[Analytics] failed to get tenant pool:', error.message);
+        return;
+    }
     // Server-side search events have no body.referrer, so derive the referrer
     // from the request's Referer header and categorize it for source dashboards.
     const referrer = req.get('referer') || null;
@@ -197,38 +200,6 @@ export function logServerEvent(req, event) {
             ...event,
         }))
         .catch((err) => console.error('[Analytics] failed to log server event:', err.message));
-}
-
-// Top search terms for the sitemap: what people actually searched recently,
-// with when they last searched it. Only terms that found enough quotes to
-// earn a topic page. Returns [] on any failure so the sitemap never breaks.
-export async function getTopSearchTopics(tenant, { days = 30, limit = 15, minQuotes = 10 } = {}) {
-    try {
-        const pool = getPoolForTenant(tenant);
-        const result = await pool.query(
-            `SELECT search_term AS term,
-                    count(*) AS searches,
-                    max(created_at) AS last_searched
-             FROM analytics_events
-             WHERE event_type = 'search'
-               AND search_term IS NOT NULL
-               AND result_quotes >= $3
-               AND created_at >= now() - ($1 || ' days')::interval
-               AND tenant_id = $2
-             GROUP BY search_term
-             ORDER BY count(*) DESC, max(created_at) DESC
-             LIMIT $4`,
-            [days, tenant?.id || 'default', minQuotes, limit]
-        );
-        return result.rows.map((r) => ({
-            term: r.term,
-            searches: parseInt(r.searches),
-            lastSearched: r.last_searched,
-        }));
-    } catch (err) {
-        console.error('[Analytics] failed to load top search topics:', err.message);
-        return [];
-    }
 }
 
 // Every distinct search term that would have minted a /topic/ page, for the

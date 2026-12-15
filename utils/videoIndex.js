@@ -108,7 +108,7 @@ const TOP_GAMES = 12;
 // Slugs are assigned in alphabetical order of the game name, so two names that
 // slugify alike ("Game!" / "Game?") get the same slug each on every rebuild
 // unless a new colliding name sorts in ahead of them.
-export function buildArchives(list, byGame) {
+function buildArchives(list, byGame) {
   const months = new Map();
   list.forEach((v, i) => {
     const date = toDateOnly(v.uploadDate);

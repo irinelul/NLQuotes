@@ -4,8 +4,12 @@ dist
 .env.*
 .git
 .gitignore
-*.md
-cypress
+.idea
+.claude
+.pi
+.pi-subagents
+**/*.md
+**/*.test.js
 backup
 *.dump
 *.rar

@@ -1,21 +1,9 @@
 import { useState, useEffect } from 'react';
 import { track } from '../services/analytics';
 
-// Initialize theme on module load (before React renders)
-const initializeTheme = () => {
-  const savedTheme = localStorage.getItem('theme') || 'dark';
-  document.documentElement.setAttribute('data-theme', savedTheme);
-  return savedTheme;
-};
-
-// Initialize immediately
-initializeTheme();
-
 export const useTheme = () => {
-  const [theme, setTheme] = useState(() => {
-    // Read from localStorage on each component mount to ensure sync
-    return localStorage.getItem('theme') || 'dark';
-  });
+  // index.html already restored the theme before the first paint.
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
 
   useEffect(() => {
     // Listen for storage changes (when theme changes in another tab/page)
@@ -33,7 +21,9 @@ export const useTheme = () => {
   useEffect(() => {
     // Apply theme to document root whenever theme changes
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('theme', theme);
+    try {
+      localStorage.setItem('theme', theme);
+    } catch { /* Continue with the in-memory theme when storage is disabled. */ }
   }, [theme]);
 
   const toggleTheme = () => {

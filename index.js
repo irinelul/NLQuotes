@@ -1,4 +1,4 @@
-import dotenv from 'dotenv';
+import 'dotenv/config';
 import express from 'express';
 import morgan from 'morgan';
 import cors from 'cors';
@@ -8,42 +8,30 @@ import axios from 'axios';
 import crypto from 'crypto';
 import fs from 'fs';
 import querystring from 'node:querystring';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import slowDown from 'express-slow-down';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { detectTenant, getTenantById, getAllTenants } from './tenants/tenant-manager.js';
+import { detectTenant, getTenantById, getTenantDatabaseUrl, publicTenant } from './tenants/tenant-manager.js';
 import { renderTopicHtml } from './utils/renderTopicHtml.js';
 import { renderRemovedTopicHtml } from './utils/renderGoneHtml.js';
 import { renderVideoHtml } from './utils/renderVideoHtml.js';
 import { renderVideosHubHtml } from './utils/renderVideosHubHtml.js';
-import { isBlockedTopic } from './utils/topicBlocklist.js';
+import { isIndexableTopic, topicCacheDir, TOPIC_MIN_QUOTES } from './utils/topicPages.js';
 import { isAllowlistedTopic, allowlistedTopics } from './utils/topicAllowlist.js';
 import { normalizeTopicTerm, topicPath } from './utils/topicUrl.js';
 import { buildUrlset, buildSitemapIndex, chunk } from './utils/sitemap.js';
-import { renderHomeFallbackHtml, renderLlmsTxt } from './utils/renderHomeFallback.js';
+import { renderLlmsTxt } from './utils/renderHomeFallback.js';
 import { getSpaMetadata } from './utils/spaMetadata.js';
-import { inlineJson } from './utils/inlineJson.js';
+import { renderSpaHtml } from './utils/renderSpaHtml.js';
+import { renderRobots, tenantPage } from './utils/tenantPage.js';
 import { buildVideoIndex, relatedVideos, archiveLinksFor, monthPath, gamePath } from './utils/videoIndex.js';
 import { renderVideoMonthHtml, renderVideoGameHtml, renderVideoGamesHtml } from './utils/renderVideoArchiveHtml.js';
 
-// Load environment variables
-dotenv.config();
-
-// Validate required environment variables (at least default DATABASE_URL)
-// Note: Per-tenant database URLs are optional and will fall back to DATABASE_URL
-if (!process.env.DATABASE_URL) {
-  console.error('ERROR: Missing required environment variable: DATABASE_URL');
-  console.error('Please create a .env file with DATABASE_URL.');
-  process.exit(1);
-}
-
-// Check database URL format
-const dbUrlPattern = /^postgres(ql)?:\/\/.+:.+@.+:\d+\/.+$/i;
-if (!dbUrlPattern.test(process.env.DATABASE_URL)) {
-  console.warn('WARNING: DATABASE_URL may be incorrectly formatted.');
-  console.warn('Expected format: postgres://username:password@hostname:port/database');
-  console.warn(`Got: ${process.env.DATABASE_URL.replace(/:[^:]*@/, ':****@')}`);
+const pinnedTenant = process.env.TENANT_ID ? getTenantById(process.env.TENANT_ID) : null;
+const defaultTenant = pinnedTenant || detectTenant('localhost');
+if (!getTenantDatabaseUrl(defaultTenant)) {
+  throw new Error(`Missing quote database for ${defaultTenant.id} (${defaultTenant.database.envVar})`);
 }
 
 const app = express();
@@ -60,74 +48,14 @@ app.set('query parser', (str) => {
   }
   return parsed;
 });
-// Get port from env var, or try to detect from tenant config
-let PORT = process.env.PORT;
-if (!PORT) {
-  // Try to get port from tenant config if TENANT_ID is set
-  const forcedTenantId = process.env.TENANT_ID;
-  if (forcedTenantId) {
-    try {
-      const tenant = getTenantById(forcedTenantId);
-      PORT = tenant?.port || 8080;
-      console.log(`Using port ${PORT} from tenant config for ${forcedTenantId}`);
-    } catch {
-      PORT = 8080;
-    }
-  } else {
-    PORT = 8080;
-  }
-}
-PORT = parseInt(PORT) || 8080;
-
+const PORT = Number(process.env.PORT || pinnedTenant?.port) || 8080;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const distDir = path.resolve(__dirname, 'dist');
 
-// ======= TENANT DETECTION MIDDLEWARE =======
-// Detect tenant from hostname and attach to request
-app.use((req, res, next) => {
-  const hostname = req.get('host') || req.hostname || 'localhost';
-  const forcedTenantId = process.env.TENANT_ID || req.get('x-tenant-id') || req.query?.tenant;
-
-  if (forcedTenantId) {
-    req.tenant = getTenantById(forcedTenantId);
-    console.log(`[Tenant] Forced tenant: ${forcedTenantId} -> ${req.tenant?.id}`);
-  } else {
-    // Try to detect tenant by port first
-    // Priority: 1) Port from hostname, 2) Port from socket, 3) Server's PORT env var
-    let detectedTenant = null;
-    let port = null;
-    
-    // Extract port from hostname (e.g., "localhost:3002")
-    if (hostname.includes(':')) {
-      port = parseInt(hostname.split(':')[1]);
-    } else if (req.socket && req.socket.localPort) {
-      // Get port from the socket (the port the server is listening on)
-      port = req.socket.localPort;
-    } else {
-      // Fallback to the server's PORT (from env var or tenant config)
-      port = PORT;
-    }
-    
-    // If we have a port, try to match it to a tenant
-    if (port) {
-      const allTenants = getAllTenants();
-      for (const tenant of allTenants) {
-        if (tenant.port === port) {
-          detectedTenant = tenant;
-          console.log(`[Tenant] Detected from port ${port}: ${tenant.id} (hostname: ${hostname})`);
-          break;
-        }
-      }
-    }
-    
-    // Fall back to hostname-based detection
-    if (!detectedTenant) {
-      detectedTenant = detectTenant(hostname);
-      console.log(`[Tenant] Detected from hostname "${hostname}": ${detectedTenant?.id} (server port: ${PORT})`);
-    }
-    
-    req.tenant = detectedTenant;
-  }
+// A port is shared by all sites. Use the same selection for HTML and API calls.
+app.use((req, _res, next) => {
+  req.tenant = pinnedTenant || detectTenant(req.get('host'));
   next();
 });
 
@@ -164,7 +92,7 @@ app.use((req, res, next) => {
     // forbids storing the response, which disables the back/forward cache for
     // the whole site, and revalidation is what keeps the HTML fresh anyway.
     res.set('Cache-Control', 'no-cache, must-revalidate');
-  } else if (/^\/(nlquotes|hivemind|jrequotes|vinesauce|lttquotes)\//.test(req.path)) {
+  } else if (/\.(png|jpe?g|gif|svg|webp|ico)$/i.test(req.path)) {
     // Tenant branding/logo folders are unhashed public assets (not under
     // /assets/): cache briefly but always revalidate so a branding change
     // (e.g. a new logo upload) propagates within an hour. NOT immutable —
@@ -308,7 +236,7 @@ async function getCorpusLastModified(tenant) {
 }
 
 function sitemapBase(req) {
-  return `https://${req.tenant?.hostnames?.[0] || 'nlquotes.com'}`;
+  return `https://${req.tenant.hostnames[0]}`;
 }
 
 function sendXml(res, xml) {
@@ -332,7 +260,7 @@ app.get('/sitemap.xml', async (req, res) => {
     const corpusDate = await getCorpusLastModified(req.tenant);
     children.push({ loc: `${base}/sitemap-core.xml`, lastmod: corpusDate });
 
-    if (allowlistedTopics().length > 0) {
+    if (allowlistedTopics().filter(isIndexableTopic).length > 0) {
       children.push({ loc: `${base}/sitemap-topics.xml` });
     }
 
@@ -367,7 +295,7 @@ app.get('/sitemap-core.xml', async (req, res) => {
   try {
     const batch = await getIndexableVideos(req.tenant);
     if (batch) {
-      archives.push({ loc: `${base}/videos/games`, lastmod: corpusDate });
+      if (batch.games.size) archives.push({ loc: `${base}/videos/games`, lastmod: corpusDate });
       for (const [ym, indices] of batch.months) {
         archives.push({ loc: `${base}${monthPath(ym)}`, lastmod: batch.list[indices[0]].uploadDate });
       }
@@ -395,7 +323,7 @@ app.get('/sitemap-topics.xml', async (req, res) => {
   // No lastmod: a topic page's content changes when matching quotes are added,
   // which we would have to run a query per term to know.
   sendXml(res, buildUrlset(
-    allowlistedTopics().map((term) => ({ loc: `${base}${topicPath(term)}` }))
+    allowlistedTopics().filter(isIndexableTopic).map((term) => ({ loc: `${base}${topicPath(term)}` }))
   ));
 });
 
@@ -458,12 +386,15 @@ app.get('/llms.txt', (req, res) => {
 // ======= STREAMLINED STATIC FILE SERVING =======
 app.get('/index.html', (req, res) => res.redirect(301, '/' + req.url.slice(req.path.length)));
 
-// Serve static assets from dist/, but skip index.html so the SPA fallback
-// handles it (with tenant injection + proper no-cache headers)
-app.use(express.static(path.resolve(__dirname, 'dist'), {
-  index: false,    // Don't serve index.html for '/' — let SPA fallback handle it
-  redirect: false  // Don't redirect /topic/foo to /topic/foo/ — causes redirect loops
-}));
+app.get('/robots.txt', (req, res) => res.type('text').send(renderRobots(req.tenant)));
+
+// Never serve the build tenant's HTML or cached topic pages as raw assets.
+const staticExtensions = /\.(js|css|map|png|jpe?g|gif|svg|webp|woff2?|ttf|eot|ico|json)$/i;
+const serveAsset = express.static(distDir, { index: false, redirect: false });
+app.use((req, res, next) => {
+  if (!staticExtensions.test(req.path)) return next();
+  return serveAsset(req, res, next);
+});
 
 // ======= SECURITY FILTER =======
 // Block suspicious requests without heavy processing
@@ -496,34 +427,11 @@ app.use((req, res, next) => {
   next();
 });
 
-// Add console logs at the start of the file to check routes loading
-
 // In-memory set to prevent concurrent duplicate on-demand topic generation
 const topicGenerating = new Set();
 
-// A topic term earns a static page (and a sitemap slot) only if it looks like a
-// real phrase: 3-40 chars, letters/digits/spaces/'/- only, at most 4 words.
-// Anything a visitor can type becomes a public page otherwise (e.g. the junk
-// `/topic/%22%20a%20lot%20of%20Furry%22` pages already in the sitemap).
-function isIndexableTopic(term) {
-  if (typeof term !== 'string') return false;
-  const t = term.trim();
-  if (t.length < 3 || t.length > 40) return false;
-  if (!/^[\p{L}\p{N}][\p{L}\p{N} '-]*$/u.test(t)) return false;
-  if (t.split(/\s+/).length > 4) return false;
-  return true;
-}
-
-// Minimum matches before a topic page is worth generating — thin pages hurt SEO.
-const TOPIC_MIN_QUOTES = 10;
-
 // Cache for game titles per tenant
 const cachedGameLists = new Map();
-
-function getDefaultTenant() {
-    const forcedTenantId = process.env.TENANT_ID;
-    return forcedTenantId ? getTenantById(forcedTenantId) : detectTenant('localhost');
-}
 
 // Load game titles into cache on startup (per tenant)
 async function loadGameTitles(tenant) {
@@ -541,73 +449,43 @@ async function loadGameTitles(tenant) {
 }
 
 // Load game titles for default tenant immediately
-const defaultTenant = getDefaultTenant();
-loadGameTitles(defaultTenant).then(() => {
-    console.log('Game titles cache initialized for default tenant');
-}).catch(err => {
-    console.error('Failed to initialize game titles cache:', err);
-});
+if (defaultTenant.gameFilter?.enabled !== false) loadGameTitles(defaultTenant);
 
 // Warm the indexable-video list in the background so the first sitemap or
 // video-page request after a deploy doesn't wait on it.
 refreshVideoIndex(defaultTenant);
 
-// Tenant config endpoint - serves tenant configuration to frontend
 app.get('/api/tenant', (req, res) => {
+  res.set('Cache-Control', 'no-cache, must-revalidate').json(publicTenant(req.tenant));
+});
+
+app.get('/api/health', async (req, res) => {
   try {
-    const tenant = req.tenant || detectTenant(req.get('host') || 'localhost');
-    
-    console.log(`[Tenant API] Serving config for tenant: ${tenant?.id} (hostname: ${req.get('host')})`);
-    
-    // Return sanitized tenant config (no database URLs or port)
-    const config = {
-      id: tenant.id,
-      name: tenant.name,
-      displayName: tenant.displayName,
-      branding: tenant.branding,
-      metadata: tenant.metadata,
-      texts: tenant.texts,
-      channels: tenant.channels,
-      hostnames: tenant.hostnames,
-      grafana: tenant.grafana,
-      metabase: tenant.metabase,
-      gameFilter: tenant.gameFilter
-    };
-    
-    // Revalidate every time, but do not forbid storing: the client fetches
-    // this on every load, and a no-store response anywhere in that path takes
-    // the whole page out of the back/forward cache.
-    res.set({
-      'Cache-Control': 'no-cache, must-revalidate, proxy-revalidate',
-      'Pragma': 'no-cache',
-      'Expires': '0',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    
-    res.json(config);
+    const tenant = req.tenant;
+    const health = await quoteModel.checkHealth(tenant);
+    res
+      .status(health.healthy ? 200 : 503)
+      .set({
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      .json(health);
   } catch (error) {
-    console.error('Error serving tenant config:', error);
-    res.status(500).json({ error: 'Failed to load tenant configuration' });
+    res.status(503).set('Cache-Control', 'no-store').json({
+      healthy: false,
+      error: error.message,
+    });
   }
 });
 
 app.get('/api', async (req, res) => {
-    // Log search request details for debugging - THIS SHOULD ALWAYS APPEAR
-    console.log('=== SEARCH ENDPOINT HIT ===');
-    const tenantId = req.tenant?.id || 'unknown';
-    const hostname = req.get('host') || 'unknown';
-    console.log(`[Search] Request received - Tenant: ${tenantId}, Hostname: ${hostname}`);
-    
-    // Input validation and sanitization
-    let searchTerm = req.query.search || '';
-    let selectedValue = req.query.channel || 'all';
-    let year = req.query.year || '';
-    let sortOrder = req.query.sort || 'default';
-    let page = parseInt(req.query.page) || 1;
-    let exactPhrase = req.query.strict === 'true';
+    const searchTerm = req.query.search || '';
+    const selectedValue = req.query.channel || 'all';
+    const year = req.query.year || '';
+    const sortOrder = req.query.sort || 'default';
+    const page = parseInt(req.query.page) || 1;
+    const exactPhrase = req.query.strict === 'true';
     let gameName = req.query.game || 'all';
-
-    console.log(`[Search] Parameters - term: "${searchTerm}", channel: ${selectedValue}, year: ${year}, sort: ${sortOrder}, page: ${page}, game: ${gameName}, tenant: ${tenantId}`);
 
     if (req.query.gameName) {
         try {
@@ -627,24 +505,10 @@ app.get('/api', async (req, res) => {
         }
     }
     
-    // Always search in text, not title
-    const searchPath = "text";
-
     try {
-        // Validate tenant is available
-        if (!req.tenant) {
-            console.error(`[Search] ERROR: No tenant detected for hostname: ${hostname}`);
-            return res.status(500).json({
-                error: 'Search failed',
-                message: 'The server could not resolve the site configuration for this request. Please try again.'
-            });
-        }
-        
         const startTime = Date.now();
-        console.log(`[Search] Executing search query for tenant: ${tenantId}`);
         const result = await quoteModel.search({
             searchTerm,
-            searchPath,
             gameName,
             selectedValue,
             year,
@@ -654,13 +518,17 @@ app.get('/api', async (req, res) => {
             tenant: req.tenant
         });
         const totalTime = Date.now() - startTime;
-        console.log(`[Search] Query completed - Tenant: ${tenantId}, Results: ${result.data?.length || 0}, Total: ${result.total || 0}, Time: ${totalTime}ms`);
 
-        if (searchTerm.trim().length >= 3) {
+        const trimmedSearch = searchTerm.trim();
+        if (trimmedSearch.length >= 3 || gameName !== 'all') {
+            const searchMode = trimmedSearch.length >= 3
+                ? ((exactPhrase || /^".+"$/.test(trimmedSearch)) ? 'strict' : 'keyword')
+                : 'browse';
             logServerEvent(req, {
                 event_type: 'search',
                 path: '/search',
-                search_term: searchTerm.trim().toLowerCase(),
+                search_term: trimmedSearch.length >= 3 ? trimmedSearch.toLowerCase() : null,
+                search_mode: searchMode,
                 game: gameName !== 'all' ? gameName : null,
                 channel: selectedValue !== 'all' ? selectedValue : null,
                 year: year || null,
@@ -688,15 +556,7 @@ app.get('/api', async (req, res) => {
             totalTime: totalTime
         });
     } catch (error) {
-        console.error('Search error:', error);
-        console.error('Search parameters:', {
-            searchTerm,
-            selectedValue,
-            year,
-            sortOrder,
-            gameName,
-            searchPath
-        });
+        console.error(`[Search] Failed for ${req.tenant.id}:`, error.message);
         // A cancelled statement (statement_timeout) is worth distinguishing:
         // the user can fix it by narrowing the search, so tell them that.
         const timedOut = /timed out/i.test(error.message || '');
@@ -710,7 +570,7 @@ app.get('/api', async (req, res) => {
 });
 
 
-// Add new endpoint for flagging quotes
+// Quote flags and site feedback
 app.post('/api/flag', async (req, res) => {
     try {
         // Validate and sanitize input
@@ -726,13 +586,16 @@ app.post('/api/flag', async (req, res) => {
         // Extract and sanitize fields
         const quote = sanitizeInput(req.body.quote);
         const searchTerm = sanitizeInput(req.body.searchTerm);
-        const timestamp = req.body.timestamp ? parseFloat(req.body.timestamp) : null;
+        const parsedTs = req.body.timestamp !== undefined && req.body.timestamp !== null
+            ? parseFloat(req.body.timestamp)
+            : NaN;
+        const timestamp = Number.isFinite(parsedTs) ? parsedTs : null;
         
         // Validate videoId format (YouTube IDs are 11 chars)
         const videoId = /^[a-zA-Z0-9_-]{11}$/.test(req.body.videoId) ?
                         req.body.videoId : "invalid";
 
-        // line_number is stored as text in the DB; accept digits only
+        // line_number is stored as text/int in the DB; accept digits only
         const lineNumber = /^\d{1,10}$/.test(String(req.body.lineNumber ?? '')) ?
                            String(req.body.lineNumber) : null;
         
@@ -797,7 +660,7 @@ app.post('/api/flag', async (req, res) => {
                     },
                     {
                         name: "Timestamp",
-                        value: timestamp ? `[${timestamp}](https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(timestamp) - 1})` : "N/A",
+                        value: timestamp !== null ? `[${timestamp}](https://www.youtube.com/watch?v=${videoId}&t=${Math.max(0, Math.floor(timestamp) - 1)})` : "N/A",
                         inline: true
                     },
                     {
@@ -868,8 +731,15 @@ app.post('/api/flag', async (req, res) => {
 
 app.get('/api/random', async (req, res) => {
     try {
+        const startTime = Date.now();
         const result = await quoteModel.getRandom(req.tenant);
-        logServerEvent(req, { event_type: 'random_quote', path: '/' });
+        const totalTime = Date.now() - startTime;
+        logServerEvent(req, {
+            event_type: 'random_quote',
+            path: '/',
+            result_quotes: Array.isArray(result) ? result.length : 0,
+            response_time_ms: totalTime,
+        });
         res.json({ quotes: result });
     } catch (error) {
         console.error('Error fetching random quotes:', error);
@@ -882,7 +752,7 @@ app.get('/api/random', async (req, res) => {
 
 app.get('/api/games', async (req, res) => {
     try {
-        const tenant = req.tenant || detectTenant(req.get('host') || 'localhost');
+        const tenant = req.tenant;
         let cachedGameList = cachedGameLists.get(tenant.id);
 
         // An empty list is a failed load (a healthy DB has games), so treat it
@@ -941,7 +811,6 @@ app.get('/api/topic/:term', async (req, res) => {
     
     const result = await quoteModel.search({
       searchTerm: term,
-      searchPath: 'text',
       gameName: 'all',
       selectedValue: 'all',
       year: '',
@@ -974,12 +843,6 @@ app.get('/api/topic/:term', async (req, res) => {
   }
 });
 
-// A retired topic term: not curated, blocked, or not a plausible phrase.
-// `term` must already be normalized.
-function isGoneTopic(term) {
-  return !isAllowlistedTopic(term) || isBlockedTopic(term) || !isIndexableTopic(term);
-}
-
 // Strip trailing slash on /topic/ routes so /topic/cruise/ → /topic/cruise.
 // Retired terms are left alone: the route below answers them 410 directly,
 // and redirecting first would cost a crawler two requests to learn one fact.
@@ -992,7 +855,7 @@ app.use('/topic', (req, res, next) => {
     } catch {
       // Malformed escape: let the route (and Express) deal with it.
     }
-    if (term === null || isGoneTopic(term)) return next();
+    if (!isIndexableTopic(term)) return next();
     return res.redirect(301, '/topic/' + raw);
   }
   next();
@@ -1009,8 +872,7 @@ app.use('/topic', (req, res, next) => {
 app.get('/topic/:term', async (req, res, next) => {
   const rawTerm = req.params.term;
   const term = normalizeTopicTerm(rawTerm);
-  const hostname = req.tenant?.hostnames?.[0] || 'nlquotes.com';
-  const siteBaseUrl = `https://${hostname}`;
+  const site = tenantPage(req.tenant);
 
   // 410 rather than 404: it is the strongest "this is permanently gone" signal
   // and Google drops 410s from the index faster. The response body is still a
@@ -1025,13 +887,13 @@ app.get('/topic/:term', async (req, res, next) => {
   // Note for whoever revisits this: do NOT add these paths to robots.txt until
   // Search Console shows them dropped. Blocking crawl stops Google ever seeing
   // the 410, which freezes them in the index permanently.
-  if (isGoneTopic(term)) {
+  if (!isIndexableTopic(term)) {
     logServerEvent(req, { event_type: 'ssr_page_view', path: req.path, search_term: term, props: { kind: 'topic_gone' } });
     return res
       .status(410)
       .set('Cache-Control', 'public, max-age=86400')
       .type('html')
-      .send(renderRemovedTopicHtml({ term, siteBaseUrl }));
+      .send(renderRemovedTopicHtml({ term, site }));
   }
 
   // One term, one URL — for the terms that still have a page.
@@ -1040,7 +902,8 @@ app.get('/topic/:term', async (req, res, next) => {
   }
 
   const encoded = encodeURIComponent(term);
-  const staticPath = path.resolve(__dirname, 'dist', 'topic', encoded, 'index.html');
+  const outDir = path.join(topicCacheDir(distDir, req.tenant), encoded);
+  const staticPath = path.join(outDir, 'index.html');
 
   // These pages are plain HTML with no client JS, so a view is only visible
   // to analytics if it is logged here. Counted once the page is known to exist.
@@ -1052,7 +915,7 @@ app.get('/topic/:term', async (req, res, next) => {
   try {
     if (fs.existsSync(staticPath)) {
       logTopicView();
-      return res.sendFile(staticPath);
+      return res.sendFile('index.html', { root: outDir });
     }
   } catch (e) {
     console.error('Error checking static topic page:', e);
@@ -1060,25 +923,24 @@ app.get('/topic/:term', async (req, res, next) => {
 
   try {
     // If another request is already generating this page, wait briefly then re-check
-    if (topicGenerating.has(encoded)) {
+    if (topicGenerating.has(staticPath)) {
       // Poll for up to 10s (100ms intervals) before falling through to SPA
       for (let i = 0; i < 100; i++) {
         await new Promise((r) => setTimeout(r, 100));
         if (fs.existsSync(staticPath)) {
           logTopicView();
-          return res.sendFile(staticPath);
+          return res.sendFile('index.html', { root: outDir });
         }
-        if (!topicGenerating.has(encoded)) break;
+        if (!topicGenerating.has(staticPath)) break;
       }
       // If still not ready, fall through to SPA
       return next();
     }
 
-    topicGenerating.add(encoded);
+    topicGenerating.add(staticPath);
     try {
       const topicData = await quoteModel.search({
         searchTerm: term,
-        searchPath: 'text',
         gameName: 'all',
         selectedValue: 'all',
         year: '',
@@ -1096,18 +958,17 @@ app.get('/topic/:term', async (req, res, next) => {
           .status(410)
           .set('Cache-Control', 'public, max-age=86400')
           .type('html')
-          .send(renderRemovedTopicHtml({ term, siteBaseUrl }));
+          .send(renderRemovedTopicHtml({ term, site }));
       }
 
       const html = renderTopicHtml({
         term,
         totalQuotes: topicData.totalQuotes,
         videoGroups: topicData.data || [],
-        siteBaseUrl,
+        site,
       });
 
       // Save to disk so subsequent requests are served as static files
-      const outDir = path.resolve(__dirname, 'dist', 'topic', encoded);
       fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
       console.log(`[topic] Generated on demand: /topic/${encoded}`);
@@ -1115,10 +976,10 @@ app.get('/topic/:term', async (req, res, next) => {
       logTopicView();
       res.send(html);
     } finally {
-      topicGenerating.delete(encoded);
+      topicGenerating.delete(staticPath);
     }
   } catch (e) {
-    topicGenerating.delete(encoded);
+    topicGenerating.delete(staticPath);
     console.error('Error generating on-demand topic page:', e);
     next();
   }
@@ -1153,7 +1014,7 @@ async function renderVideosHub(req, res, next, page) {
       page,
       totalPages,
       totalVideos: list.length,
-      siteBaseUrl: sitemapBase(req),
+      site: tenantPage(req.tenant),
       months: [...batch.months].map(([ym, indices]) => ({ ym, count: indices.length })),
       gameCount: batch.games.size,
     });
@@ -1200,8 +1061,7 @@ app.get('/videos/games', async (req, res, next) => {
     if (!batch) return archiveUnavailable(res);
     sendArchive(req, res, renderVideoGamesHtml({
       games: [...batch.games.values()].map((g) => ({ slug: g.slug, name: g.name, count: g.indices.length })),
-      siteBaseUrl: sitemapBase(req),
-      creator: req.tenant?.name || null,
+      site: tenantPage(req.tenant),
     }), 'videos_games');
   } catch (e) {
     console.error('Error rendering games directory:', e);
@@ -1218,8 +1078,7 @@ app.get('/videos/game/:slug', async (req, res, next) => {
     sendArchive(req, res, renderVideoGameHtml({
       game,
       videos: game.indices.map((i) => batch.list[i]),
-      siteBaseUrl: sitemapBase(req),
-      creator: req.tenant?.name || null,
+      site: tenantPage(req.tenant),
     }), 'videos_game');
   } catch (e) {
     console.error('Error rendering game archive:', e);
@@ -1241,8 +1100,7 @@ app.get(/^\/videos\/(\d{4})\/(\d{2})$/, async (req, res, next) => {
       videos: indices.map((i) => batch.list[i]),
       newer: at > 0 ? keys[at - 1] : null,
       older: at < keys.length - 1 ? keys[at + 1] : null,
-      siteBaseUrl: sitemapBase(req),
-      creator: req.tenant?.name || null,
+      site: tenantPage(req.tenant),
     }), 'videos_month');
   } catch (e) {
     console.error('Error rendering month archive:', e);
@@ -1261,11 +1119,13 @@ app.get('/video/:videoId', async (req, res, next) => {
     const video = await quoteModel.getVideo(videoId, req.tenant);
 
     if (!video) {
-      const hostname = req.tenant?.hostnames?.[0] || 'nlquotes.com';
       return res
         .status(404)
         .type('html')
-        .send(renderRemovedTopicHtml({ term: '', siteBaseUrl: `https://${hostname}` }));
+        .send(renderRemovedTopicHtml({
+          term: '',
+          site: tenantPage(req.tenant),
+        }));
     }
 
     // Batch membership already implies the video cleared VIDEO_MIN_QUOTES.
@@ -1293,9 +1153,8 @@ app.get('/video/:videoId', async (req, res, next) => {
       durationSeconds: video.duration_seconds,
       sharedAt,
       quotes: video.quotes || [],
-      siteBaseUrl: sitemapBase(req),
+      site: tenantPage(req.tenant),
       indexable,
-      creator: req.tenant?.name || null,
       titleQualifier: batch?.titleQualifiers.get(video.video_id),
       related: relatedVideos(batch, video.video_id),
       archive: archiveLinksFor(batch, video.video_id),
@@ -1333,146 +1192,63 @@ app.use((req, res, next) => {
   const normalizedPath = req.path.replace(/\/+$/, '') || '/';
   if (!RETIRED_PATHS.has(normalizedPath)) return next();
 
-  const hostname = req.tenant?.hostnames?.[0] || 'nlquotes.com';
   return res
     .status(410)
     .set('Cache-Control', 'public, max-age=86400')
     .type('html')
-    .send(renderRemovedTopicHtml({ term: '', siteBaseUrl: `https://${hostname}` }));
+    .send(renderRemovedTopicHtml({
+      term: '',
+      site: tenantPage(req.tenant),
+    }));
 });
 
-function applySpaMetadata(html, metadata, base) {
-  const escapeHtml = (value) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
-    .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const { canonical, title, robots } = metadata;
-
-  return html
-    .replaceAll('https://example.com', base)
-    .replace(/(<title>).*?(<\/title>)/i, (_, open, close) => open + escapeHtml(title) + close)
-    .replace(/(<link rel="canonical" href=")[^"]*/i, (_, open) => open + escapeHtml(canonical))
-    .replace(/(<meta name="robots" content=")[^"]*/i, (_, open) => open + robots)
-    .replace(/(<meta (?:property="og:|name="(?:twitter:)?)(url|title|description)" content=")[^"]*/gi,
-      (_, open, key) => open + escapeHtml(metadata[key.toLowerCase()] ?? canonical));
+// Production assets are immutable for the life of the server. Keep the
+// unmodified Vite template in memory, never another request's rendered page.
+let productionTemplate;
+async function getSpaTemplate() {
+  if (productionTemplate) return productionTemplate;
+  const html = await fs.promises.readFile(path.join(distDir, 'index.html'), 'utf8');
+  if (process.env.NODE_ENV === 'production') productionTemplate = html;
+  return html;
 }
 
 // SPA fallback for React Router with CSP header
 // This must be LAST so it doesn't catch API routes
-app.use((req, res) => {
+app.use(async (req, res) => {
   // Don't serve index.html for missing static assets (prevents MIME type errors)
-  const staticExtensions = /\.(js|css|map|png|jpg|jpeg|gif|svg|webp|woff|woff2|ttf|eot|ico|json)$/i;
   if (staticExtensions.test(req.path)) {
     return res.status(404).end();
   }
-  const tenant = req.tenant || detectTenant(req.get('host') || 'localhost');
+  const tenant = req.tenant;
   const metadata = getSpaMetadata(req.path, new URLSearchParams(req.query), tenant);
   res.status(metadata.status);
   // The topic handler falls back to the app while a curated page is unavailable.
   if (metadata.status === 503) res.set('Retry-After', '600');
 
-  // Get tenant hostname for CSP
-  const tenantHostname = tenant?.hostnames?.[0] || 'nlquotes.com';
-  const tenantDomain = `https://${tenantHostname}`;
-  
+  const tenantDomain = sitemapBase(req);
+
   // CSP with explicit YouTube domains (wildcards might not work in Coolify)
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://api.nlquotes.com https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com https://www.googleapis.com https://apis.google.com; " +
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com https://www.googleapis.com https://apis.google.com; " +
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-    "img-src 'self' " + tenantDomain + " https://api.nlquotes.com https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://i.ytimg.com https://img.youtube.com https://www.googlevideo.com https://googlevideo.com data: blob:; " +
+    "img-src 'self' " + tenantDomain + " https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://i.ytimg.com https://img.youtube.com https://www.googlevideo.com https://googlevideo.com data: blob:; " +
     "frame-src 'self' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://metabase.nlquotes.com; " +
-    "connect-src 'self' https://api.nlquotes.com https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com; " +
+    "connect-src 'self' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com; " +
     "media-src 'self' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com; " +
     "object-src 'none'"
   );
 
-  // Inject tenant config into HTML before serving
+  res.set('Cache-Control', 'no-cache, must-revalidate');
   try {
-    console.log(`[HTML Injection] Tenant detected: ${tenant?.id}`);
-    const indexPath = path.resolve(__dirname, 'dist', 'index.html');
-    
-    if (fs.existsSync(indexPath)) {
-      let html = applySpaMetadata(fs.readFileSync(indexPath, 'utf8'), metadata, tenantDomain);
-
-      // The home page is a client-rendered search box: crawlers that don't run
-      // JavaScript got an empty #root and no links. Give them a description and
-      // links into the server-rendered pages; createRoot() replaces it on mount.
-      if (metadata.isHome) {
-        // Read straight from the cache: the home page must never wait on the
-        // video list, and simply omits these links until it has loaded.
-        const batch = videoIndexCache.get(tenant?.id || 'default')?.value;
-        const links = batch
-          ? { latest: batch.list.slice(0, HOME_LATEST_VIDEOS), games: batch.topGames }
-          : {};
-        html = html.replace(
-          '<div id="root"></div>',
-          () => `<div id="root">${renderHomeFallbackHtml(tenant, tenantDomain, links)}</div>`
-        );
-      }
-
-      // Create sanitized tenant config (no database URLs)
-      const tenantConfig = {
-        id: tenant.id,
-        name: tenant.name,
-        displayName: tenant.displayName,
-        branding: tenant.branding,
-        metadata: tenant.metadata,
-        texts: tenant.texts,
-        channels: tenant.channels,
-        hostnames: tenant.hostnames,
-        grafana: tenant.grafana,
-        metabase: tenant.metabase,
-        gameFilter: tenant.gameFilter
-      };
-      
-      // Inject tenant config as a script tag before the main script
-      const tenantScript = `<script>window.__TENANT_CONFIG__ = ${inlineJson(tenantConfig)};</script>`;
-      
-      // Insert before the main script tag (handle both dev and production builds)
-      // Production: <script type="module" crossorigin src="/assets/index-*.js"></script>
-      // Dev: <script type="module" src="/src/main.jsx"></script>
-      const productionScriptPattern = /<script type="module"[^>]*src="\/assets\/index-[^"]+\.js"[^>]*><\/script>/;
-      const devScriptPattern = /<script type="module" src="\/src\/main\.jsx"><\/script>/;
-      
-      if (productionScriptPattern.test(html)) {
-        // Production build - inject before the first module script
-        html = html.replace(
-          productionScriptPattern,
-          `${tenantScript}\n$&`
-        );
-      } else if (devScriptPattern.test(html)) {
-        // Dev build
-        html = html.replace(
-          devScriptPattern,
-          `${tenantScript}\n$&`
-        );
-      } else {
-        // Fallback: inject before closing </head> tag
-        html = html.replace(
-          /<\/head>/i,
-          `    ${tenantScript}\n</head>`
-        );
-      }
-      
-      if (tenant.id !== 'northernlion' && tenant.branding?.favicon) {
-        html = html.replace(
-          /<link rel="icon"[^>]*>/g,
-          `<link rel="icon" href="${tenant.branding.favicon}" type="image/png" />`
-        );
-      }
-      
-      // Never cache index.html — stale HTML causes MIME type errors after redeployment
-      res.set('Cache-Control', 'no-cache, must-revalidate');
-      res.send(html);
-    } else {
-      res.set('Cache-Control', 'no-cache, must-revalidate');
-      res.sendFile(indexPath);
-    }
+    // Include cached links for no-JS readers without waiting on the index.
+    const batch = metadata.isHome && videoIndexCache.get(tenant.id)?.value;
+    const links = batch ? { latest: batch.list.slice(0, HOME_LATEST_VIDEOS), games: batch.topGames } : undefined;
+    res.send(renderSpaHtml(await getSpaTemplate(), tenant, metadata, links));
   } catch (error) {
-    console.error('Error injecting tenant config:', error);
-    // Fallback to normal file serving
-    res.set('Cache-Control', 'no-cache, must-revalidate');
-    res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+    console.error('Error rendering tenant HTML:', error);
+    res.status(503).set('Retry-After', '60').send('Website temporarily unavailable.');
   }
 });
 
@@ -1490,32 +1266,6 @@ app.use((err, req, res, _next) => {
 
     console.error('Unhandled application error:', err.stack);
 
-    if (err.name === 'CastError') {
-        return res.status(400).json({ error: 'Malformatted id' });
-    }
-    if (err.name === 'ValidationError') {
-        return res.status(400).json({ error: err.message });
-    }
-
-    const isDbConnectionError =
-        err.message && (
-            err.message.includes('database') ||
-            err.message.includes('connection') ||
-            err.message.includes('PostgreSQL')
-        );
-
-    if (isDbConnectionError) {
-        setTimeout(async () => {
-            try {
-                const defaultTenant = getDefaultTenant();
-                await quoteModel.checkHealth(defaultTenant);
-                console.log('Database reconnection successful after error');
-            } catch (e) {
-                console.error('Failed to reconnect to database:', e.message);
-            }
-        }, 1000);
-    }
-
     res.status(500).json({
         error: 'Internal server error',
         message: process.env.NODE_ENV === 'production'
@@ -1526,15 +1276,7 @@ app.use((err, req, res, _next) => {
 
 // Create server with optimized settings
 const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log('=================================');
-    console.log(`Server running on port ${PORT}`);
-    console.log('Available endpoints:');
-    console.log('- /api (search)');
-    console.log('- /api/random (random quotes)');
-    console.log('- /api/games (game list)');
-    console.log('- /api/flag (flag quotes)');
-    console.log('- /api/topic/:term (topic quotes)');
-    console.log('=================================');
+    console.log(`Server running on port ${PORT} (${pinnedTenant?.id || 'hostname routing'})`);
 });
 
 // Add error handling for server startup

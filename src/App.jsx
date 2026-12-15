@@ -1,11 +1,12 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import query from './services/quotes';
 import { track } from './services/analytics';
 import { describeApiError } from './services/apiError';
 import { useNavigate, Routes, Route, useSearchParams, useLocation } from 'react-router-dom';
 import ScrollToTop from './components/ScrollToTop';
+import { useTenantMetadata } from './hooks/useTenant';
 import { useFetchGames } from './hooks/useFetchGames';
-import { useSearchState } from './hooks/useSearchState';
 import SearchPage from './components/SearchPage';
 
 // Everything except the search page is split out of the initial bundle: these
@@ -29,20 +30,16 @@ function usePageviewTracking() {
 }
 
 const App = () => {
+    useTenantMetadata();
     usePageviewTracking();
-    const { resetState } = useSearchState();
     const [quotes, setQuotes] = useState([]);
     const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [totalPages, setTotalPages] = useState(0);
     const [totalQuotes, setTotalQuotes] = useState(0);
-    const [hasSearched, setHasSearched] = useState(false);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
     
-    const strict = false;
-
     const games = useFetchGames();
 
     // Extract URL params at the top of the component
@@ -52,6 +49,13 @@ const App = () => {
     const year = searchParams.get('year') || '';
     const sort = searchParams.get('sort') || 'default';
     const game = searchParams.get('game') || 'all';
+
+    // A direct search link should start in its loading state, without first
+    // painting the homepage tips while the fetch effect waits to run.
+    const hasGameFilter = game !== 'all' && game.trim().length > 2;
+    const shouldFetch = searchTerm.trim().length > 2 || (!searchTerm.trim() && hasGameFilter);
+    const [loading, setLoading] = useState(shouldFetch);
+    const [hasSearched, setHasSearched] = useState(shouldFetch);
 
     // Track the previous search term. The URL-param effect uses this to tell a
     // NEW query (different term → clear stale results, show the first-load
@@ -81,41 +85,29 @@ const App = () => {
     }, [year]);
 
 
-    // Declared above the effect that calls it: an effect reaching forward to a
-    // function defined further down is a temporal-dead-zone hazard the moment
-    // that call stops being deferred, which is what the hooks lint flags.
-    const fetchQuotes = async (pageNum, channel, year, sort, strictMode, game) => {
-        const seq = ++fetchSeqRef.current;
-        try {
-            const response = await query.getAll(
-                searchTerm,
-                pageNum,
-                strictMode,
-                channel,
-                "searchText",
-                year,
-                sort,
-                game
-            );
-            if (seq !== fetchSeqRef.current) return; // stale response — a newer request is in flight
-            setQuotes(response.data || []);
-            setTotalPages(Math.ceil((response.total || 0) / 10));
-            setTotalQuotes(response.totalQuotes || 0);
-        } catch (error) {
-            if (seq !== fetchSeqRef.current) return;
-            console.error('Error fetching quotes:', error);
-            setError(describeApiError(error, 'search'));
-            setQuotes([]);
-            setTotalPages(0);
-            setTotalQuotes(0);
-        } finally {
-            if (seq === fetchSeqRef.current) setLoading(false);
-        }
-    };
-
-    // Effect to handle URL parameter changes
+    // Effect to handle URL parameter changes (supports both FTS search and game-only browsing)
     useEffect(() => {
-        if (searchTerm.trim().length > 2) {
+        async function fetchQuotes() {
+            const seq = ++fetchSeqRef.current;
+            try {
+                const response = await query.getAll({ search: searchTerm, page, channel, year, sort, game });
+                if (seq !== fetchSeqRef.current) return; // stale response — a newer request is in flight
+                setQuotes(response.data || []);
+                setTotalPages(Math.ceil((response.total || 0) / 10));
+                setTotalQuotes(response.totalQuotes || 0);
+            } catch (error) {
+                if (seq !== fetchSeqRef.current) return;
+                console.error('Error fetching quotes:', error);
+                setError(describeApiError(error, 'search'));
+                setQuotes([]);
+                setTotalPages(0);
+                setTotalQuotes(0);
+            } finally {
+                if (seq === fetchSeqRef.current) setLoading(false);
+            }
+        }
+
+        if (shouldFetch) {
             // Clear previous results ONLY when the search TERM changes. A new
             // term means any currently-mounted results belong to a different
             // query, so dimming them would show the wrong videos/total (a
@@ -129,14 +121,14 @@ const App = () => {
             setLoading(true);
             setError(null);
             setHasSearched(true);
-            fetchQuotes(page, channel, year, sort, strict, game);
-        } else if (!searchTerm) {
+            fetchQuotes();
+        } else if (!searchTerm && !hasGameFilter) {
             setQuotes([]);
             setTotalPages(0);
             setTotalQuotes(0);
             setHasSearched(false);
         }
-    }, [searchTerm, page, channel, year, sort, game]);
+    }, [searchTerm, page, channel, year, sort, game, hasGameFilter, shouldFetch]);
 
     // One event per filter interaction; the resulting search (with the full
     // parameter set and result counts) is logged server-side.
@@ -158,6 +150,9 @@ const App = () => {
         if (value.length === 4 && /^\d{4}$/.test(value)) {
             trackFilterChange('year', value);
             navigate(buildSearchUrl({ year: value, page: 1 }));
+        } else if (value.trim() === '' && year) {
+            trackFilterChange('year', 'all');
+            navigate(buildSearchUrl({ year: '', page: 1 }));
         }
     };
 
@@ -172,22 +167,11 @@ const App = () => {
     // a client-side event fired before navigating never does.
     const handleSearch = (e) => {
         e.preventDefault();
-        if (searchInput.trim().length > 2) {
-            navigate(buildSearchUrl({ q: searchInput, page: 1 }));
+        if (searchInput.trim().length > 2 || (searchInput.trim().length === 0 && game !== 'all')) {
+            navigate(buildSearchUrl({ q: searchInput.trim(), page: 1 }));
         } else {
             setError('Please enter at least 3 characters to search');
             setTimeout(() => setError(null), 3000);
-        }
-    };
-
-    const handleKeyPress = (event) => {
-        if (event.key === 'Enter' && !loading) {
-            if (searchInput.trim().length > 2) {
-                navigate(buildSearchUrl({ q: searchInput, page: 1 }));
-            } else {
-                setError('Please enter at least 3 characters to search');
-                setTimeout(() => setError(null), 3000);
-            }
         }
     };
 
@@ -214,7 +198,7 @@ const App = () => {
     };
 
     // Helper to build URL with all current params and overrides
-    function buildSearchUrl(overrides = {}, basePath = '/search') {
+    function buildSearchUrl(overrides) {
         const params = {
             q: searchTerm,
             page,
@@ -229,7 +213,7 @@ const App = () => {
             .filter(([, v]) => v && v !== 'all' && v !== 'default' && v !== 1 && v !== '1')
             .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
             .join('&');
-        return `${basePath}?${query}`;
+        return `/search?${query}`;
     }
 
     const handleRandomQuotes = async () => {
@@ -269,8 +253,13 @@ const App = () => {
     };
 
     const handleResetSearch = () => {
-        resetState();
+        // Ignore an outstanding search or random request after returning home.
+        fetchSeqRef.current++;
+        setLoading(false);
+        setError(null);
         setQuotes([]);
+        setSearchInput('');
+        setYearInput('');
         setHasSearched(false);
         navigate('/', { replace: true });
     };
@@ -298,21 +287,11 @@ const App = () => {
         }
     };
 
-    const handleLogoClick = () => {
-        window.scrollTo(0, 0);
-        resetState();
-        setQuotes([]);
-        setHasSearched(false);
-        navigate("/", { replace: true });
-    };
-
     const searchPageElement = <SearchPage
         searchInput={searchInput}
         setSearchInput={setSearchInput}
         yearInput={yearInput}
-        setYearInput={setYearInput}
         handleSearch={handleSearch}
-        handleKeyPress={handleKeyPress}
         handleResetSearch={handleResetSearch}
         handleRandomQuotes={handleRandomQuotes}
         handleChannelChange={handleChannelChange}
@@ -333,12 +312,9 @@ const App = () => {
         quotes={quotes}
         searchTerm={searchTerm}
         numberFormatter={numberFormatter}
-        strict={strict}
         feedbackModalOpen={feedbackModalOpen}
         setFeedbackModalOpen={setFeedbackModalOpen}
         handleFeedbackSubmit={handleFeedbackSubmit}
-        handleLogoClick={handleLogoClick}
-        fetchQuotes={fetchQuotes}
         handlePageChange={handlePageChange}
     />;
 
