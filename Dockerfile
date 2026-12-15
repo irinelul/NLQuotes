@@ -1,5 +1,5 @@
 # Use Node.js LTS version (Node 20 is end-of-life and no longer patched)
-FROM node:24-slim
+FROM node:26-slim
 
 # Set working directory
 WORKDIR /app
