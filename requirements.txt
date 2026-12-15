@@ -21,7 +21,7 @@ nvidia-ml-py==12.570.86
 openai-whisper==20240930
 optimum==1.24.0
 packaging==24.2
-pillow==11.0.0
+pillow==13.0.0
 platformdirs==4.3.7
 psutil==7.0.0
 psycopg2==2.9.10
