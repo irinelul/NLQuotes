@@ -28,7 +28,7 @@ psycopg2==2.9.10
 Pygments==2.19.1
 PyYAML==6.0.2
 regex==2024.11.6
-requests==2.32.3
+requests==2.33.0
 rich==14.0.0
 safetensors==0.5.3
 setuptools==75.8.0
