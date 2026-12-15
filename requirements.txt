@@ -39,6 +39,6 @@ tqdm==4.67.1
 transformers==4.50.3
 typing_extensions==4.13.0
 urllib3==2.3.0
-wheel==0.45.1
+wheel==0.46.2
 whisper-s2t==1.3.1
 yt-dlp==2025.3.31
