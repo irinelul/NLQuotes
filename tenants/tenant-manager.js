@@ -7,6 +7,12 @@ const __dirname = path.dirname(__filename);
 
 const byId = new Map();
 const byHost = new Map();
+// Existing Coolify services use the site name as TENANT_ID. Keep one
+// canonical ID for database pools, caches, analytics and the public API.
+const deploymentAliases = new Map([
+  ['nlquotes', 'northernlion'],
+  ['hivequotes', 'hivemind'],
+]);
 
 for (const file of fs.readdirSync(__dirname).filter(name => name.endsWith('.json'))) {
   const tenant = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8'));
@@ -41,7 +47,7 @@ export function configuredTenant() {
   const raw = (process.env.TENANT_ID || '').trim();
   const id = raw.replace(/^(['"])(.*)\1$/s, '$2').trim().toLowerCase();
   if (!id) return null;
-  return getTenantById(id);
+  return getTenantById(deploymentAliases.get(id) ?? id);
 }
 
 export function detectTenant(hostname) {
