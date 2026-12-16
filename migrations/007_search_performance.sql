@@ -49,7 +49,7 @@ BEGIN
     FROM pg_index ix
     JOIN pg_class t  ON t.oid = ix.indrelid
     JOIN pg_class i  ON i.oid = ix.indexrelid
-    JOIN pg_am am    ON am.oid = ix.relam
+    JOIN pg_am am    ON am.oid = i.relam
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
     WHERE t.relname = 'quotes'
       AND am.amname = 'gin'
