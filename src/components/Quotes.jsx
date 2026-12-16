@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { TENANT } from '../config/tenant';
 import { pauseOtherPlayers } from '../services/youtubeApiLoader';
-import DOMPurify from 'dompurify';
+import { HighlightedQuoteText } from './HighlightedQuoteText';
 import { YouTubePlayer } from './YoutubePlayer';
 import { FlagModal } from './Modals/FlagModal';
 import { backdateTimestamp, formatDate, formatTimestamp } from '../services/dateHelpers';
@@ -10,8 +10,11 @@ import query from '../services/quotes';
 import { track } from '../services/analytics';
 import styles from './Quotes.module.css';
 
-// `b` is returned from ts_headline when a match is found
-const ALLOWED_TAGS = ['b'];
+// When browsing by game (no search term), a single video can carry 500-2,000
+// quotes. Render the first chunk immediately and progressively expand on scroll
+// so large pages mount without blocking the main thread.
+const INITIAL_VISIBLE_QUOTES = 60;
+const VISIBLE_QUOTES_STEP = 100;
 
 // The video title links to that video's own transcript page (/video/:id,
 // server-rendered, so a plain <a> rather than a router Link). These links are
@@ -44,6 +47,32 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
   });
   const [activeTimestamp, setActiveTimestamp] = useState({ videoId: null, timestamp: null });
   const [isMobileView, setIsMobileView] = useState(window.innerWidth <= 768);
+  const [visibleCounts, setVisibleCounts] = useState({});
+
+  const getVisibleQuotes = (videoId, list) => {
+    if (!Array.isArray(list) || list.length <= INITIAL_VISIBLE_QUOTES) return list || [];
+    const limit = visibleCounts[videoId] || INITIAL_VISIBLE_QUOTES;
+    return limit >= list.length ? list : list.slice(0, limit);
+  };
+
+  const revealMoreQuotes = (videoId, total) => {
+    setVisibleCounts((prev) => {
+      const current = prev[videoId] || INITIAL_VISIBLE_QUOTES;
+      if (current >= total) return prev;
+      return { ...prev, [videoId]: Math.min(total, current + VISIBLE_QUOTES_STEP) };
+    });
+  };
+
+  const handleScrollerScroll = (e, videoId, total) => {
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
+      revealMoreQuotes(videoId, total);
+    }
+  };
+
+  useEffect(() => {
+    setVisibleCounts({});
+  }, [quotes]);
 
   // Reset active timestamp when quotes change (new search) to prevent old videos from playing
   useEffect(() => {
@@ -232,14 +261,22 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                           </div>
                       </td>
                       <td className={styles.quotesCell}>
-                          <div className={`${styles.quotesScroller} ${quoteGroup.quotes?.length > 2 ? styles.scrollable : ''}`}>
-                              {quoteGroup.quotes?.map((quote, index) => (
-                                  <div className={`${styles.quoteItem} ${index === quoteGroup.quotes.length - 1 ? styles.quoteItemLast : ''}`} key={index}>
+                          {(() => {
+                              const allQuotes = quoteGroup.quotes || [];
+                              const shownQuotes = getVisibleQuotes(quoteGroup.video_id, allQuotes);
+                              const remaining = allQuotes.length - shownQuotes.length;
+                              return (
+                          <div
+                              className={`${styles.quotesScroller} ${allQuotes.length > 2 ? styles.scrollable : ''}`}
+                              onScroll={remaining > 0 ? (e) => handleScrollerScroll(e, quoteGroup.video_id, allQuotes.length) : undefined}
+                          >
+                              {shownQuotes.map((quote, qIdx) => (
+                                  <div className={`${styles.quoteItem} ${qIdx === shownQuotes.length - 1 && remaining === 0 ? styles.quoteItemLast : ''}`} key={quote.line_number ?? qIdx}>
                                       <button
                                           onClick={() => handleTimestampClick(quoteGroup.video_id, backdateTimestamp(quote.timestamp_start))}
                                           className={styles.quoteItemButton}
                                       >
-                                          <span className={styles.quoteText} dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(quote.text, { ALLOWED_TAGS }) }} />
+                                          <HighlightedQuoteText text={quote.text} className={styles.quoteText} />
                                           <span className={styles.quoteTimestamp}>
                                               ({formatTimestamp(backdateTimestamp(quote.timestamp_start))})
                                           </span>
@@ -323,7 +360,20 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                       </div>
                                   </div>
                               ))}
+                              {remaining > 0 && (
+                                  <div className={`${styles.quoteItem} ${styles.quoteItemLast}`}>
+                                      <button
+                                          type="button"
+                                          onClick={() => revealMoreQuotes(quoteGroup.video_id, allQuotes.length)}
+                                          className={styles.quoteItemButton}
+                                      >
+                                          Show more quotes ({remaining} remaining)
+                                      </button>
+                                  </div>
+                              )}
                           </div>
+                              );
+                          })()}
                       </td>
                   </tr>
                   </React.Fragment>
@@ -364,14 +414,19 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                           : 'N/A'}
                   </div>
 
+                  {(() => {
+                      const allQuotes = quoteGroup.quotes || [];
+                      const shownQuotes = getVisibleQuotes(quoteGroup.video_id, allQuotes);
+                      const remaining = allQuotes.length - shownQuotes.length;
+                      return (
                   <div className={styles.mobileQuotesList}>
-                      {quoteGroup.quotes?.map((quote, index) => (
-                          <div className={`${styles.mobileQuoteItem} ${index === quoteGroup.quotes.length - 1 ? styles.mobileQuoteItemLast : ''}`} key={index}>
+                      {shownQuotes.map((quote, qIdx) => (
+                          <div className={`${styles.mobileQuoteItem} ${qIdx === shownQuotes.length - 1 && remaining === 0 ? styles.mobileQuoteItemLast : ''}`} key={quote.line_number ?? qIdx}>
                               <button
                                   onClick={() => handleTimestampClick(quoteGroup.video_id, backdateTimestamp(quote.timestamp_start))}
                                   className={styles.mobileQuoteButton}
                               >
-                                  <span className={styles.quoteText} dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(quote.text, { ALLOWED_TAGS }) }} />
+                                  <HighlightedQuoteText text={quote.text} className={styles.quoteText} />
                                   <span className={styles.quoteTimestamp}>
                                       ({formatTimestamp(backdateTimestamp(quote.timestamp_start))})
                                   </span>
@@ -455,7 +510,20 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                               </div>
                           </div>
                       ))}
+                      {remaining > 0 && (
+                          <div className={`${styles.mobileQuoteItem} ${styles.mobileQuoteItemLast}`}>
+                              <button
+                                  type="button"
+                                  onClick={() => revealMoreQuotes(quoteGroup.video_id, allQuotes.length)}
+                                  className={styles.mobileQuoteButton}
+                              >
+                                  Show more quotes ({remaining} remaining)
+                              </button>
+                          </div>
+                      )}
                   </div>
+                      );
+                  })()}
               </div>
               </React.Fragment>
               );

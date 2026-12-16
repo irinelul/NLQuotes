@@ -96,6 +96,7 @@ const SearchPage = ({
     setFeedbackModalOpen,
     handleFeedbackSubmit,
     handlePageChange,
+    handlePrefetchPage,
 }) => {
     const { theme, toggleTheme } = useTheme();
     const [ready, setReady] = useState(false);
@@ -255,6 +256,7 @@ const SearchPage = ({
                             page={page}
                             totalPages={totalPages}
                             handlePageChange={handlePageChange}
+                            onPrefetchPage={handlePrefetchPage}
                         />
                     ) : (
                         <PaginationPlaceholder />
@@ -292,6 +294,7 @@ const SearchPage = ({
                             page={page}
                             totalPages={totalPages}
                             handlePageChange={handlePageChange}
+                            onPrefetchPage={handlePrefetchPage}
                         />
                     )}
                 </>

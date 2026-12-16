@@ -2,12 +2,14 @@ import 'dotenv/config';
 import express from 'express';
 import morgan from 'morgan';
 import cors from 'cors';
-import quoteModel from './models/postgres.js';
+import quoteModel, { CACHE_STATUS_SYMBOL } from './models/postgres.js';
 import { logServerEvent, logClientEvent, getRemovedTopicTerms } from './models/analytics.js';
 import axios from 'axios';
 import crypto from 'crypto';
 import fs from 'fs';
 import querystring from 'node:querystring';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { rateLimit } from 'express-rate-limit';
 import slowDown from 'express-slow-down';
 import path from 'path';
@@ -478,6 +480,36 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+const gzipAsync = promisify(zlib.gzip);
+const GZIP_MIN_BYTES = 1024;
+const GZIP_SYNC_THRESHOLD = 32 * 1024;
+
+// Send JSON with fast level-4 gzip compression when the client accepts it.
+// Small payloads (<32KB) compress synchronously (~0.15ms, avoiding threadpool
+// hop); larger payloads (e.g., browse-by-game) compress asynchronously off the
+// event loop.
+async function sendJson(req, res, payload) {
+  const buf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const acceptsGzip = /\bgzip\b/i.test(req.get('accept-encoding') || '');
+  if (acceptsGzip && buf.length >= GZIP_MIN_BYTES) {
+    const compressed = buf.length < GZIP_SYNC_THRESHOLD
+      ? zlib.gzipSync(buf, { level: 4 })
+      : await gzipAsync(buf, { level: 4 });
+    res.set({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Vary': 'Accept-Encoding',
+      'Content-Length': String(compressed.length),
+    });
+    return res.end(compressed);
+  }
+  res.set({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': String(buf.length),
+  });
+  return res.end(buf);
+}
+
 app.get('/api', async (req, res) => {
     const searchTerm = req.query.search || '';
     const selectedValue = req.query.channel || 'all';
@@ -485,6 +517,7 @@ app.get('/api', async (req, res) => {
     const sortOrder = req.query.sort || 'default';
     const page = parseInt(req.query.page) || 1;
     const exactPhrase = req.query.strict === 'true';
+    const isPrefetch = req.query.prefetch === '1';
     let gameName = req.query.game || 'all';
 
     if (req.query.gameName) {
@@ -520,7 +553,7 @@ app.get('/api', async (req, res) => {
         const totalTime = Date.now() - startTime;
 
         const trimmedSearch = searchTerm.trim();
-        if (trimmedSearch.length >= 3 || gameName !== 'all') {
+        if (!isPrefetch && (trimmedSearch.length >= 3 || gameName !== 'all')) {
             const searchMode = trimmedSearch.length >= 3
                 ? ((exactPhrase || /^".+"$/.test(trimmedSearch)) ? 'strict' : 'keyword')
                 : 'browse';
@@ -540,15 +573,16 @@ app.get('/api', async (req, res) => {
             });
         }
 
-        // Set security headers (no CSP needed for API responses)
+        // Set security and timing headers (no CSP needed for API responses)
         res.set({
             'X-Response-Time': `${totalTime}ms`,
+            'X-Cache': result[CACHE_STATUS_SYMBOL] || 'BYPASS',
             'X-Content-Type-Options': 'nosniff',
             'X-Frame-Options': 'DENY',
             'Strict-Transport-Security': 'max-age=31536000; includeSubDomains'
         });
 
-        res.json({
+        await sendJson(req, res, {
             data: result.data,
             total: result.total,
             totalQuotes: result.totalQuotes,
@@ -822,7 +856,8 @@ app.get('/api/topic/:term', async (req, res) => {
     });
     
     const totalPages = Math.max(1, Math.ceil((result.total || 0) / limit));
-    res.json({
+    res.set('X-Cache', result[CACHE_STATUS_SYMBOL] || 'BYPASS');
+    await sendJson(req, res, {
       data: result.data,
       total: result.total,
       totalPages,

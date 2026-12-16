@@ -87,16 +87,21 @@ const App = () => {
 
     // Effect to handle URL parameter changes (supports both FTS search and game-only browsing)
     useEffect(() => {
-        async function fetchQuotes() {
+        const controller = new AbortController();
+
+        async function fetchQuotes(params) {
             const seq = ++fetchSeqRef.current;
             try {
-                const response = await query.getAll({ search: searchTerm, page, channel, year, sort, game });
+                const response = await query.getAll(params, { signal: controller.signal });
                 if (seq !== fetchSeqRef.current) return; // stale response — a newer request is in flight
                 setQuotes(response.data || []);
                 setTotalPages(Math.ceil((response.total || 0) / 10));
                 setTotalQuotes(response.totalQuotes || 0);
             } catch (error) {
                 if (seq !== fetchSeqRef.current) return;
+                if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError' || error?.name === 'AbortError') {
+                    return;
+                }
                 console.error('Error fetching quotes:', error);
                 setError(describeApiError(error, 'search'));
                 setQuotes([]);
@@ -108,6 +113,21 @@ const App = () => {
         }
 
         if (shouldFetch) {
+            const params = { search: searchTerm, page, channel, year, sort, game };
+            const cached = query.getCached(params);
+            if (cached) {
+                // Instant paint for cached/prefetched pages with zero loading flicker
+                fetchSeqRef.current++;
+                prevSearchTermRef.current = searchTerm;
+                setError(null);
+                setHasSearched(true);
+                setQuotes(cached.data || []);
+                setTotalPages(Math.ceil((cached.total || 0) / 10));
+                setTotalQuotes(cached.totalQuotes || 0);
+                setLoading(false);
+                return () => controller.abort();
+            }
+
             // Clear previous results ONLY when the search TERM changes. A new
             // term means any currently-mounted results belong to a different
             // query, so dimming them would show the wrong videos/total (a
@@ -121,13 +141,15 @@ const App = () => {
             setLoading(true);
             setError(null);
             setHasSearched(true);
-            fetchQuotes();
+            fetchQuotes(params);
         } else if (!searchTerm && !hasGameFilter) {
             setQuotes([]);
             setTotalPages(0);
             setTotalQuotes(0);
             setHasSearched(false);
         }
+
+        return () => controller.abort();
     }, [searchTerm, page, channel, year, sort, game, hasGameFilter, shouldFetch]);
 
     // One event per filter interaction; the resulting search (with the full
@@ -185,6 +207,11 @@ const App = () => {
         // leaves you at the bottom of the next page's results.
         window.scrollTo(0, 0);
         navigate(buildSearchUrl({ page: newPage }));
+    };
+
+    const handlePrefetchPage = (targetPage) => {
+        if (!shouldFetch || targetPage < 1 || targetPage > totalPages) return;
+        query.prefetch({ search: searchTerm, page: targetPage, channel, year, sort, game });
     };
     const handleGameChange = (e) => {
         const value = e.target.value;
@@ -316,6 +343,7 @@ const App = () => {
         setFeedbackModalOpen={setFeedbackModalOpen}
         handleFeedbackSubmit={handleFeedbackSubmit}
         handlePageChange={handlePageChange}
+        handlePrefetchPage={handlePrefetchPage}
     />;
 
     return (
