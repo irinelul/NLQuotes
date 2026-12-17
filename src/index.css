@@ -2,6 +2,7 @@
 
 /* ===== CSS CUSTOM PROPERTIES ===== */
 :root {
+    color-scheme: dark;
     --primary-color: #C0C0C0;
     --secondary-color: #2A2A2A;
     --background-color: #121212;
@@ -15,6 +16,7 @@
 
 /* Light mode theme - greyish tones */
 [data-theme="light"] {
+    color-scheme: light;
     --primary-color: #6A6A6A;
     --secondary-color: #E8E8E8;
     --background-color: #F5F5F5;

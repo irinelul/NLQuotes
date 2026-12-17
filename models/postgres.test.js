@@ -429,4 +429,77 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
       else process.env.USE_V2_DB = prev;
     }
   });
+
+  it('getArchiveStats aggregates strictly from videos and normalizes dates and numbers', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({
+        rows: [{
+          total_videos: '24077',
+          total_quotes: '2382903',
+          unique_games: '2097',
+          total_duration_seconds: '73578300.4',
+          oldest_upload: new Date(2010, 8, 22),
+          latest_upload: '2026-12-16',
+        }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          { name: 'Northernlion', videos: '22771', quotes: '2028379', duration_seconds: '63703900' },
+          { name: 'Librarian', videos: '1306', quotes: '354524', duration_seconds: '9874610' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [{
+          average_qpm: 1.944,
+          median_qpm: 1.94,
+          sample_size: 23800,
+          yappiest: {
+            video_id: 'sqDdRLGoJqo',
+            title: 'Jack Lumber!',
+            channel_source: 'Northernlion',
+            upload_date: '2013-05-07',
+            duration_seconds: 788,
+            quote_count: 40,
+            qpm: 3.0456,
+          },
+          quietest: {
+            video_id: 'PvyRRFMg3oU',
+            title: 'Bloodborne [Episode 29]',
+            channel_source: 'Northernlion',
+            upload_date: '2018-02-25',
+            duration_seconds: 1830,
+            quote_count: 22,
+            qpm: 0.7213,
+          },
+        }],
+      });
+
+    const stats = await quoteModel.getArchiveStats();
+
+    expect(mockClient.query).toHaveBeenCalledTimes(3);
+    for (const [sql] of mockClient.query.mock.calls) {
+      expect(sql).toContain('FROM videos');
+      expect(sql).not.toContain('FROM quotes');
+    }
+    expect(stats).toMatchObject({
+      totalVideos: 24077,
+      totalQuotes: 2382903,
+      uniqueGames: 2097,
+      totalDurationSeconds: 73578300,
+      oldestUpload: '2010-09-22',
+      latestUpload: '2026-12-16',
+      channels: [
+        { name: 'Northernlion', videos: 22771, quotes: 2028379, durationSeconds: 63703900 },
+        { name: 'Librarian', videos: 1306, quotes: 354524, durationSeconds: 9874610 },
+      ],
+      yapometer: {
+        averageQuotesPerMinute: 1.94,
+        medianQuotesPerMinute: 1.94,
+        sampleSize: 23800,
+        yappiest: { videoId: 'sqDdRLGoJqo', quotesPerMinute: 3.05, uploadDate: '2013-05-07' },
+        quietest: { videoId: 'PvyRRFMg3oU', quotesPerMinute: 0.72, uploadDate: '2018-02-25' },
+      },
+    });
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
 });

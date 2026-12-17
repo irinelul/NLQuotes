@@ -16,28 +16,22 @@ export const CARDS = [
     sql: `SELECT round(100.0 * count(*) FILTER (WHERE result_quotes = 0) / nullif(count(*), 0), 1) AS v FROM analytics_events WHERE event_type = 'search' AND ${WINDOW};`,
   },
   {
-    name: 'Search p95 response time (ms)',
+    name: 'p95 search latency (ms)',
     display: 'scalar',
     description: '95th-percentile server time for a search, last 30 days (ms). The median hides the slow queries people actually complain about.',
     sql: `SELECT round(percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms)) AS v FROM analytics_events WHERE event_type = 'search' AND response_time_ms IS NOT NULL AND ${WINDOW};`,
   },
   {
-    name: 'Search to play conversion %',
+    name: 'Search → play %',
     display: 'scalar',
     description: 'Of sessions that searched, the share that went on to play a quote (%), last 30 days. Only counts searches that carry a session id (logged from this release on).',
-    sql: `SELECT round(100.0 * count(*) FILTER (WHERE played) / nullif(count(*), 0), 1) AS v FROM (SELECT session_id, bool_or(event_type = 'quote_play') AS played FROM analytics_events WHERE session_id IS NOT NULL AND ${WINDOW} GROUP BY 1 HAVING bool_or(event_type = 'search')) s;`,
+    sql: `SELECT round(100.0 * count(*) FILTER (WHERE played) / nullif(count(*), 0), 1) AS v FROM (SELECT session_id, bool_or(event_type = 'quote_play') AS played FROM analytics_events WHERE event_type IN ('search', 'quote_play') AND session_id IS NOT NULL AND ${WINDOW} GROUP BY 1 HAVING bool_or(event_type = 'search')) s;`,
   },
   {
-    name: 'Searches per searching session',
+    name: 'Searches / session',
     display: 'scalar',
     description: 'Average searches in a session that searched at least once (includes paging), last 30 days. High values mean people are rephrasing to find something.',
     sql: `SELECT round(avg(n), 1) AS v FROM (SELECT session_id, count(*) AS n FROM analytics_events WHERE event_type = 'search' AND session_id IS NOT NULL AND ${WINDOW} GROUP BY 1) s;`,
-  },
-  {
-    name: 'Top zero-result searches',
-    display: 'table',
-    description: 'Most repeated searches that found nothing, last 30 days: transcription misses, spelling variants, or content that is not indexed.',
-    sql: `SELECT search_term AS "Search", count(*) AS "Searches", max(created_at)::date AS "Last searched" FROM analytics_events WHERE event_type = 'search' AND result_quotes = 0 AND ${WINDOW} GROUP BY 1 ORDER BY 2 DESC, 3 DESC LIMIT 25;`,
   },
   {
     name: 'Filter usage',
@@ -79,28 +73,25 @@ export const CARDS = [
 export const RETIRED_CARDS = [
   'Search phrasing (exact vs flexible)',
   'Search errors by kind',
+  'Top zero-result searches',
 ];
 
 export const SECTIONS = [
   {
-    heading: '## 🔎 Search behaviour',
+    heading: '## 🔍 What people search',
     layout: [
       { name: 'Zero-result search rate %', row: 1, col: 0, size_x: 6, size_y: 3 },
-      { name: 'Search p95 response time (ms)', row: 1, col: 6, size_x: 6, size_y: 3 },
-      { name: 'Search to play conversion %', row: 1, col: 12, size_x: 6, size_y: 3 },
-      { name: 'Searches per searching session', row: 1, col: 18, size_x: 6, size_y: 3 },
-      { name: 'Top zero-result searches', row: 4, col: 0, size_x: 12, size_y: 8 },
-      { name: 'Filter usage', row: 4, col: 12, size_x: 12, size_y: 8 },
+      { name: 'Search → play %', row: 1, col: 6, size_x: 6, size_y: 3 },
+      { name: 'Searches / session', row: 1, col: 18, size_x: 6, size_y: 3 },
     ],
-    height: 12,
+    height: 4,
   },
   {
-    heading: '## 🗺️ Server-rendered pages',
+    heading: '## ⚡ How people use the site',
     layout: [
-      { name: 'Server-rendered page views by type', row: 1, col: 0, size_x: 12, size_y: 6 },
-      { name: 'Server-rendered page traffic sources', row: 1, col: 12, size_x: 12, size_y: 6 },
-      { name: 'Top video pages', row: 7, col: 0, size_x: 24, size_y: 8 },
+      { name: 'Filter usage', row: 1, col: 12, size_x: 12, size_y: 6 },
+      { name: 'p95 search latency (ms)', row: 13, col: 18, size_x: 6, size_y: 3 },
     ],
-    height: 15,
+    height: 16,
   },
 ];

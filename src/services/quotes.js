@@ -118,10 +118,27 @@ const getRandomQuotes = async () => {
     }
 };
 
+const getStats = async ({ signal } = {}) => {
+    try {
+        const response = await axios.get('/api/stats', {
+            ...requestConfig(),
+            signal,
+        });
+        return response.data;
+    } catch (error) {
+        if (error.name === 'CanceledError' || error.code === 'ERR_CANCELED') {
+            throw error;
+        }
+        console.error('Error fetching stats:', error);
+        throw new Error(describeApiError(error, 'load archive statistics'));
+    }
+};
+
 export default {
     getAll,
     getCached,
     prefetch,
     flagQuote,
     getRandomQuotes,
+    getStats,
 }

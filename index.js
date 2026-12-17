@@ -3,7 +3,7 @@ import express from 'express';
 import morgan from 'morgan';
 import cors from 'cors';
 import quoteModel, { CACHE_STATUS_SYMBOL } from './models/postgres.js';
-import { logServerEvent, logClientEvent, getRemovedTopicTerms } from './models/analytics.js';
+import { logServerEvent, logClientEvent, getRemovedTopicTerms, getCommunityHighlights } from './models/analytics.js';
 import axios from 'axios';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -812,6 +812,78 @@ app.get('/api/games', async (req, res) => {
         res.status(500).json({
             error: 'Failed to fetch game titles',
             message: 'The server could not load the game list. The game filter may be empty — reload to retry.'
+        });
+    }
+});
+
+// Cached archive + community highlights for /stats. Stale-while-revalidate so
+// only the first request after boot waits on Postgres; failures never overwrite
+// a cached good snapshot.
+const STATS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const statsCache = new Map();
+const statsLoading = new Map();
+
+function refreshStatsCache(tenant) {
+    const tenantId = tenant?.id || 'default';
+    if (statsLoading.has(tenantId)) return statsLoading.get(tenantId);
+
+    const load = (async () => {
+        const [archive, community] = await Promise.all([
+            quoteModel.getArchiveStats(tenant),
+            getCommunityHighlights(tenant),
+        ]);
+        const payload = {
+            ...archive,
+            community,
+            generatedAt: new Date().toISOString(),
+        };
+        const etag = `"${crypto.createHash('sha1').update(JSON.stringify(payload)).digest('hex').slice(0, 16)}"`;
+        const entry = { at: Date.now(), payload, etag };
+        statsCache.set(tenantId, entry);
+        return entry;
+    })()
+        .catch((err) => {
+            console.error(`[stats] refresh failed for ${tenantId}:`, err.message);
+            return null;
+        })
+        .finally(() => statsLoading.delete(tenantId));
+
+    statsLoading.set(tenantId, load);
+    return load;
+}
+
+app.get('/api/stats', async (req, res) => {
+    try {
+        const tenant = req.tenant;
+        const tenantId = tenant?.id || 'default';
+        let entry = statsCache.get(tenantId);
+
+        if (entry && Date.now() - entry.at >= STATS_CACHE_TTL_MS) {
+            // Serve the slightly stale snapshot immediately; refresh in background.
+            refreshStatsCache(tenant);
+        } else if (!entry) {
+            entry = await refreshStatsCache(tenant);
+        }
+
+        if (!entry) {
+            res.set('Cache-Control', 'no-store');
+            return res.status(503).json({
+                error: 'Failed to load archive statistics',
+                message: 'The server could not load archive statistics right now. Please try again shortly.'
+            });
+        }
+
+        res.set({
+            'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
+            'ETag': entry.etag,
+        });
+        return res.json(entry.payload);
+    } catch (error) {
+        console.error('Error serving stats:', error);
+        res.set('Cache-Control', 'no-store');
+        return res.status(500).json({
+            error: 'Failed to load archive statistics',
+            message: 'The server could not load archive statistics right now.'
         });
     }
 });

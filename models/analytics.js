@@ -234,6 +234,76 @@ export async function getRemovedTopicTerms(tenant, { limit = 45000 } = {}) {
     }
 }
 
+// Lightweight 30-day community highlights for /stats: the single most-played
+// video and the top repeated zero-result searches ("unanswered prayers").
+// Returns null if analytics_events is absent or the query fails so the rest of
+// /stats still renders cleanly.
+export async function getCommunityHighlights(tenant) {
+    try {
+        const pool = getPoolForTenant(tenant);
+        const tenantId = tenant?.id || 'default';
+
+        const [playedRes, unansweredRes] = await Promise.all([
+            pool.query(
+                `SELECT e.video_id,
+                        v.title,
+                        v.channel_source,
+                        v.upload_date,
+                        count(*)::int AS plays
+                 FROM analytics_events e
+                 JOIN videos v ON v.video_id = e.video_id
+                 WHERE e.event_type = 'quote_play'
+                   AND e.tenant_id = $1
+                   AND e.video_id IS NOT NULL
+                   AND e.created_at >= now() - interval '30 days'
+                 GROUP BY e.video_id, v.title, v.channel_source, v.upload_date
+                 ORDER BY plays DESC, e.video_id ASC
+                 LIMIT 1`,
+                [tenantId]
+            ),
+            pool.query(
+                `SELECT lower(btrim(search_term)) AS term,
+                        count(*)::int AS searches
+                 FROM analytics_events
+                 WHERE event_type = 'search'
+                   AND tenant_id = $1
+                   AND result_quotes = 0
+                   AND search_term IS NOT NULL
+                   AND btrim(search_term) <> ''
+                   AND created_at >= now() - interval '30 days'
+                 GROUP BY 1
+                 ORDER BY searches DESC, term ASC
+                 LIMIT 5`,
+                [tenantId]
+            ),
+        ]);
+
+        const top = playedRes.rows[0] || null;
+        const unansweredSearches = unansweredRes.rows.map((r) => ({
+            term: r.term,
+            searches: Number(r.searches) || 0,
+        }));
+
+        if (!top && unansweredSearches.length === 0) return null;
+
+        return {
+            windowDays: 30,
+            mostPlayedVideo: top
+                ? {
+                    videoId: top.video_id,
+                    title: top.title,
+                    channel: top.channel_source,
+                    plays: Number(top.plays) || 0,
+                }
+                : null,
+            unansweredSearches,
+        };
+    } catch (err) {
+        console.error('[Analytics] failed to load community highlights:', err.message);
+        return null;
+    }
+}
+
 // Client events arriving via POST /api/ev.
 export function logClientEvent(req, body) {
     if (!shouldTrack(req)) return { accepted: false, reason: 'opted-out' };

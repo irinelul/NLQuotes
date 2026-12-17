@@ -1,7 +1,16 @@
-import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTheme } from '../hooks/useTheme';
 import { TENANT as tenant, IS_NORTHERNLION } from '../config/tenant';
+import quoteService from '../services/quotes';
+import {
+  buildDurationConversions,
+  computeYapBarPercent,
+  computeYapDeltaPercent,
+  formatDurationShort,
+  formatIsoDate,
+  formatNumber,
+} from '../services/statsHelpers';
 import styles from './Stats.module.css';
 
 // Public Metabase dashboard (view-only, aggregate data) embedded in the page.
@@ -20,13 +29,7 @@ import styles from './Stats.module.css';
 //    the embed body is 100% tall, so it just echoes the iframe's current
 //    height back. Treated as grow-only, lowest priority.
 const MB_FRAME_ID = 'mb-dashboard';
-// iframe-resizer v4 parent init string (positional options the child parses).
-// heightCalculationMethod = lowestElement: measured from the content itself,
-// so it can't echo the iframe's own height the way body-based methods do.
 const MB_RESIZER_INIT = `[iFrameSizer]${MB_FRAME_ID}:8:false:false:32:true:true:null:lowestElement:null:null:0:false:child:scroll:true`;
-// Child event types whose height is a real content measurement. 'init' and
-// 'reset' measure the (100%-tall) body and just echo our own height back —
-// applying those causes a grow/shrink ping-pong.
 const MB_TRUSTED_SIZE_TYPES = new Set(['mutationObserver', 'interval', 'size', 'resize', 'resizeObserver']);
 
 const MetabaseDashboard = ({ url, theme, siteName }) => {
@@ -67,7 +70,6 @@ const MetabaseDashboard = ({ url, theme, siteName }) => {
         }
         return;
       }
-      // Echo-prone legacy message: only ever let it grow the frame.
       const height = e.data?.metabase?.frame?.height;
       if (!resizerActive && height > 0 && frameRef.current
           && height > frameRef.current.getBoundingClientRect().height + 20) {
@@ -75,8 +77,6 @@ const MetabaseDashboard = ({ url, theme, siteName }) => {
       }
     };
 
-    // The child's Ready can fire before our listener attaches (or be eaten by
-    // an extension) — re-offer the handshake a few times after load.
     const retryTimers = [];
     const onFrameLoad = () => {
       [300, 1500, 4000].forEach((ms) => {
@@ -86,10 +86,6 @@ const MetabaseDashboard = ({ url, theme, siteName }) => {
     const frame = frameRef.current;
     frame?.addEventListener('load', onFrameLoad);
 
-    // On viewport width change the last measured height is stale (the grid
-    // reflows). With a connected resizer, ask the child to re-measure; without
-    // one, fall back to the CSS viewport height. (Width changes only: mobile
-    // URL-bar show/hide fires resize with equal width.)
     let lastWidth = window.innerWidth;
     let resizeTimer;
     const onResize = () => {
@@ -124,12 +120,12 @@ const MetabaseDashboard = ({ url, theme, siteName }) => {
   if (!url) return null;
   const hash = `#refresh=1800&bordered=false&titled=false${theme === 'dark' ? '&theme=night' : ''}`;
   return (
-    <section className={styles.metabaseSection}>
-      <h2 className={styles.msTitle}>Community dashboard</h2>
-      <p className={styles.msSubtitle}>
-        What everyone&apos;s searching, playing, and sharing — live, anonymous, aggregates only.
-      </p>
-      <div className={`${styles.dashboardContainer} ${styles.metabaseContainer}`}>
+    <section className={styles.dashboardSection}>
+      <div className={styles.dashboardHeader}>
+        <h2 className={styles.sectionHeading}>Usage dashboard</h2>
+        <span className={styles.sectionNote}>Anonymous, aggregate traffic from Metabase (refreshes every 30 min)</span>
+      </div>
+      <div className={styles.metabaseFrame}>
         <iframe
           ref={frameRef}
           key={`metabase-${theme}`}
@@ -145,40 +141,262 @@ const MetabaseDashboard = ({ url, theme, siteName }) => {
   );
 };
 
-const Stats = () => {
-  const navigate = useNavigate();
-  const { theme } = useTheme();
-  const metabaseUrl = tenant?.metabase?.publicDashboardUrl || null;
+const formatDelta = (delta) => {
+  if (delta == null) return '';
+  if (delta > 0) return `+${delta}%`;
+  return `${delta}%`.replace('-', '−');
+};
 
+const Stats = () => {
+  const { theme } = useTheme();
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const metabaseUrl = tenant?.metabase?.publicDashboardUrl || null;
   const siteName = tenant.metadata?.siteName || tenant.displayName;
-  const statsTitle = `${siteName} Statistics`;
+  const logoSrc = tenant.branding?.logo || tenant.branding?.logoFallback || null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    quoteService.getStats({ signal: controller.signal })
+      .then((data) => {
+        setStats(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
+        setError(err.message || 'Could not load archive statistics.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const totalHours = stats ? stats.totalDurationSeconds / 3600 : 0;
+  const conversions = stats
+    ? buildDurationConversions(stats.totalDurationSeconds, { isNorthernlion: IS_NORTHERNLION })
+    : [];
+  const hasLibrarian = IS_NORTHERNLION && stats?.channels?.some((c) => c.name === 'Librarian');
+  const yap = stats?.yapometer;
+  const maxYap = Math.max(
+    Number(yap?.yappiest?.quotesPerMinute) || 0,
+    Number(yap?.medianQuotesPerMinute) || 0,
+    Number(yap?.quietest?.quotesPerMinute) || 0,
+  );
+  const lowPos = yap?.quietest ? computeYapBarPercent(yap.quietest.quotesPerMinute, maxYap) : 0;
+  const medPos = yap?.medianQuotesPerMinute ? computeYapBarPercent(yap.medianQuotesPerMinute, maxYap) : 50;
+  const highPos = yap?.yappiest ? computeYapBarPercent(yap.yappiest.quotesPerMinute, maxYap) : 100;
+  const community = stats?.community;
 
   return (
-    <div className={styles.statsContainer}>
-      <div className={styles.titleSection}>
-        <h1 className={styles.dashboardTitle}>{statsTitle}</h1>
-        <div className={styles.statsSummary}>
-          {IS_NORTHERNLION && tenant.channels && (
-            <>
-              {tenant.channels.find(c => c.id === 'librarian') && (
-                <p>Librarian has indexed 1,270 videos (Some older NLSS vids are assigned to Librarian but on different channel)</p>
-              )}
-              {tenant.channels.find(c => c.id === 'northernlion') && (
-                <p>NL has 22,604 videos</p>
-              )}
-            </>
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div className={styles.headerLeft}>
+          <Link to="/" className={styles.brandLink} aria-label={`${siteName} home`}>
+            {logoSrc && <img src={logoSrc} alt="" className={styles.brandLogo} />}
+            <span className={styles.brandName}>{siteName}</span>
+          </Link>
+          <span className={styles.crumbSep} aria-hidden="true">/</span>
+          <h1 className={styles.pageTitle}>Stats</h1>
+          {stats?.latestUpload && (
+            <span className={styles.dateRange}>
+              {formatIsoDate(stats.oldestUpload)} – {formatIsoDate(stats.latestUpload)}
+            </span>
           )}
-          <button className={styles.backButton} onClick={() => navigate('/')}>
-            ← Back to Search
-          </button>
         </div>
-      </div>
-      {metabaseUrl ? (
+        <Link to="/" className={styles.backLink}>← Back to search</Link>
+      </header>
+
+      {loading && (
+        <p className={styles.statusText}>Loading archive stats…</p>
+      )}
+
+      {!loading && error && (
+        <p className={styles.errorText}>{error}</p>
+      )}
+
+      {!loading && stats && (
+        <>
+          <section className={styles.totalsBand} aria-label="Archive totals">
+            <dl className={styles.totalsRow}>
+              <div className={styles.totalItem}>
+                <dt>Videos</dt>
+                <dd>{formatNumber(stats.totalVideos)}</dd>
+              </div>
+              <div className={styles.totalItem}>
+                <dt>Quotes</dt>
+                <dd>{formatNumber(stats.totalQuotes)}</dd>
+              </div>
+              <div className={styles.totalItem}>
+                <dt>Hours</dt>
+                <dd>{formatNumber(totalHours)}</dd>
+              </div>
+              <div className={styles.totalItem}>
+                <dt>Games</dt>
+                <dd>{formatNumber(stats.uniqueGames)}</dd>
+              </div>
+            </dl>
+
+            {stats.channels?.length > 1 && (
+              <p className={styles.channelLine}>
+                {stats.channels.map((ch, idx) => (
+                  <span key={ch.name}>
+                    {idx > 0 && <span className={styles.dot}> · </span>}
+                    <strong>{ch.name}</strong> {formatNumber(ch.videos)}
+                    {ch.durationSeconds > 0 && ` (${formatNumber(ch.durationSeconds / 3600)} hrs)`}
+                    {hasLibrarian && ch.name === 'Librarian' && '*'}
+                  </span>
+                ))}
+                {hasLibrarian && (
+                  <span className={styles.inlineFootnote}>
+                    {' '}— *includes some older NLSS VODs hosted on other channels
+                  </span>
+                )}
+              </p>
+            )}
+          </section>
+
+          {conversions.length > 0 && (
+            <section className={styles.band}>
+              <div className={styles.bandLabelCol}>
+                <h2 className={styles.sectionHeading}>That&apos;s roughly</h2>
+              </div>
+              <dl className={styles.equivGrid}>
+                {conversions.map((item) => (
+                  <div key={item.id} className={styles.equivItem}>
+                    <dd className={styles.equivValue}>{item.value}</dd>
+                    <dt className={styles.equivLabel}>
+                      {item.label}
+                      <span className={styles.equivDetail}>{item.detail}</span>
+                    </dt>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
+          {yap && (yap.yappiest || yap.quietest) && (
+            <section className={styles.band}>
+              <div className={styles.bandLabelCol}>
+                <h2 className={styles.sectionHeading}>Yap-o-Meter</h2>
+                <p className={styles.bandHint}>
+                  Quotes per minute on 10+ min videos (outlier transcription batches excluded).
+                </p>
+              </div>
+              <div className={styles.yapContent}>
+                <div className={styles.spectrum} aria-hidden="true">
+                  <div className={styles.spectrumTrack} />
+                  <div
+                    className={styles.spectrumSpan}
+                    style={{ left: `${lowPos}%`, width: `${Math.max(2, highPos - lowPos)}%` }}
+                  />
+                  <span className={`${styles.tick} ${styles.tickLow}`} style={{ left: `${lowPos}%` }} />
+                  <span className={`${styles.tick} ${styles.tickMed}`} style={{ left: `${medPos}%` }} />
+                  <span className={`${styles.tick} ${styles.tickHigh}`} style={{ left: `${highPos}%` }} />
+                </div>
+
+                <div className={styles.spectrumLabels}>
+                  {yap.quietest && (
+                    <span className={styles.spectrumLabel} style={{ left: `${lowPos}%` }}>
+                      {formatNumber(yap.quietest.quotesPerMinute, { decimals: 2 })}/min
+                    </span>
+                  )}
+                  <span className={`${styles.spectrumLabel} ${styles.medianLabel}`} style={{ left: `${medPos}%` }}>
+                    median {formatNumber(yap.medianQuotesPerMinute, { decimals: 2 })}/min
+                  </span>
+                  {yap.yappiest && (
+                    <span className={styles.spectrumLabelEnd}>
+                      {formatNumber(yap.yappiest.quotesPerMinute, { decimals: 2 })}/min
+                    </span>
+                  )}
+                </div>
+
+                <div className={styles.yapPair}>
+                  {yap.quietest && (
+                    <div className={styles.yapEntry}>
+                      <div className={styles.yapEntryHead}>
+                        <span className={styles.yapRole}>Most locked-in</span>
+                        <span className={styles.yapStat}>
+                          {formatDelta(computeYapDeltaPercent(yap.quietest.quotesPerMinute, yap.medianQuotesPerMinute))}
+                        </span>
+                      </div>
+                      <a href={`/video/${encodeURIComponent(yap.quietest.videoId)}`} className={styles.videoLink}>
+                        {yap.quietest.title}
+                      </a>
+                      <span className={styles.videoMeta}>
+                        {formatIsoDate(yap.quietest.uploadDate)} · {formatDurationShort(yap.quietest.durationSeconds)} · {formatNumber(yap.quietest.quoteCount)} quotes
+                      </span>
+                    </div>
+                  )}
+
+                  {yap.yappiest && (
+                    <div className={styles.yapEntry}>
+                      <div className={styles.yapEntryHead}>
+                        <span className={styles.yapRole}>Yappiest</span>
+                        <span className={`${styles.yapStat} ${styles.yapStatHigh}`}>
+                          {formatDelta(computeYapDeltaPercent(yap.yappiest.quotesPerMinute, yap.medianQuotesPerMinute))}
+                        </span>
+                      </div>
+                      <a href={`/video/${encodeURIComponent(yap.yappiest.videoId)}`} className={styles.videoLink}>
+                        {yap.yappiest.title}
+                      </a>
+                      <span className={styles.videoMeta}>
+                        {formatIsoDate(yap.yappiest.uploadDate)} · {formatDurationShort(yap.yappiest.durationSeconds)} · {formatNumber(yap.yappiest.quoteCount)} quotes
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {community && (community.mostPlayedVideo || community.unansweredSearches?.length > 0) && (
+            <section className={styles.band}>
+              <div className={styles.bandLabelCol}>
+                <h2 className={styles.sectionHeading}>Last {community.windowDays} days</h2>
+              </div>
+              <div className={styles.communityPair}>
+                {community.mostPlayedVideo && (
+                  <div className={styles.communityCol}>
+                    <h3 className={styles.subHeading}>Most-played video</h3>
+                    <a
+                      href={`/video/${encodeURIComponent(community.mostPlayedVideo.videoId)}`}
+                      className={styles.videoLink}
+                    >
+                      {community.mostPlayedVideo.title}
+                    </a>
+                    <span className={styles.videoMeta}>
+                      {formatNumber(community.mostPlayedVideo.plays)} plays
+                      {community.mostPlayedVideo.channel ? ` · ${community.mostPlayedVideo.channel}` : ''}
+                    </span>
+                  </div>
+                )}
+
+                {community.unansweredSearches?.length > 0 && (
+                  <div className={styles.communityCol}>
+                    <h3 className={styles.subHeading}>Searched, zero results</h3>
+                    <ul className={styles.missList}>
+                      {community.unansweredSearches.map((item) => (
+                        <li key={item.term} className={styles.missRow}>
+                          <Link to={`/?q=${encodeURIComponent(item.term)}`} className={styles.missLink}>
+                            {item.term}
+                          </Link>
+                          <span className={styles.missCount}>{formatNumber(item.searches)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {metabaseUrl && (
         <MetabaseDashboard url={metabaseUrl} theme={theme} siteName={siteName} />
-      ) : (
-        <div className={styles.errorMessage}>
-          <p>No dashboard configured for this site yet.</p>
-        </div>
       )}
     </div>
   );

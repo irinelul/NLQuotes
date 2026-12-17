@@ -2,6 +2,7 @@ import 'dotenv/config';
 import pg from 'pg';
 import { configuredTenant, getTenantById, getTenantDatabaseUrl } from '../tenants/tenant-manager.js';
 import { normalizeSearchTerm } from '../utils/searchTerm.js';
+import { toDateOnly } from '../utils/dateOnly.js';
 import { SearchCache, buildQueryKey, buildPageKey } from '../utils/searchCache.js';
 const { Pool } = pg;
 
@@ -893,6 +894,140 @@ const quoteModel = {
     } catch (error) {
       console.error('Error fetching latest upload date:', error);
       return null;
+    }
+  },
+
+  // Aggregate corpus stats for /stats, computed strictly from the normalized
+  // `videos` table (~24k rows, ~15-20ms) so it never touches the multi-million
+  // row `quotes` table. Works identically across all tenants and v1/v2 schemas.
+  async getArchiveStats(tenant = null) {
+    let client;
+    try {
+      const pool = getPoolForTenant(tenant);
+      client = await pool.connect();
+
+      const overviewRes = await client.query(`
+        SELECT
+          count(*)::int AS total_videos,
+          coalesce(sum(quote_count), 0)::bigint AS total_quotes,
+          count(DISTINCT btrim(game_name)) FILTER (
+            WHERE game_name IS NOT NULL AND btrim(game_name) <> ''
+          )::int AS unique_games,
+          coalesce(sum(duration_seconds), 0)::double precision AS total_duration_seconds,
+          min(upload_date) AS oldest_upload,
+          max(upload_date) AS latest_upload
+        FROM videos
+      `);
+
+      const channelsRes = await client.query(`
+        SELECT
+          channel_source AS name,
+          count(*)::int AS videos,
+          coalesce(sum(quote_count), 0)::bigint AS quotes,
+          coalesce(sum(duration_seconds), 0)::double precision AS duration_seconds
+        FROM videos
+        GROUP BY channel_source
+        ORDER BY videos DESC, channel_source ASC
+      `);
+
+      // Yap-o-Meter: quotes per minute on videos >= 10 min with >= 20 quotes.
+      // Bounding extremes to [0.25x, 2.0x] of the corpus median automatically
+      // excludes isolated batches transcribed with a different chunking density
+      // (e.g. Parakeet segments mixed into a Whisper corpus) while adapting to
+      // whichever transcription model dominates the database.
+      const yapRes = await client.query(`
+        WITH eligible AS (
+          SELECT
+            video_id,
+            title,
+            channel_source,
+            upload_date,
+            duration_seconds::double precision AS duration_seconds,
+            quote_count::int AS quote_count,
+            (quote_count::double precision / (duration_seconds::double precision / 60.0)) AS qpm
+          FROM videos
+          WHERE duration_seconds >= 600
+            AND quote_count >= 20
+        ),
+        bounds AS (
+          SELECT
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY qpm) AS median_qpm,
+            sum(quote_count)::double precision / nullif(sum(duration_seconds) / 60.0, 0) AS average_qpm,
+            count(*)::int AS sample_size
+          FROM eligible
+        ),
+        yappiest AS (
+          SELECT e.video_id, e.title, e.channel_source, e.upload_date,
+                 e.duration_seconds, e.quote_count, e.qpm
+          FROM eligible e, bounds b
+          WHERE b.median_qpm IS NOT NULL
+            AND e.qpm <= b.median_qpm * 2.0
+          ORDER BY e.qpm DESC, e.quote_count DESC
+          LIMIT 1
+        ),
+        quietest AS (
+          SELECT e.video_id, e.title, e.channel_source, e.upload_date,
+                 e.duration_seconds, e.quote_count, e.qpm
+          FROM eligible e, bounds b
+          WHERE b.median_qpm IS NOT NULL
+            AND e.qpm >= b.median_qpm * 0.25
+          ORDER BY e.qpm ASC, e.duration_seconds DESC
+          LIMIT 1
+        )
+        SELECT
+          b.average_qpm,
+          b.median_qpm,
+          b.sample_size,
+          (SELECT row_to_json(y) FROM yappiest y) AS yappiest,
+          (SELECT row_to_json(q) FROM quietest q) AS quietest
+        FROM bounds b
+      `);
+
+      const ov = overviewRes.rows[0] || {};
+      const yap = yapRes.rows[0] || {};
+      const formatVideo = (row) => {
+        if (!row) return null;
+        return {
+          videoId: row.video_id,
+          title: row.title,
+          channel: row.channel_source,
+          uploadDate: toDateOnly(row.upload_date),
+          durationSeconds: Math.round(Number(row.duration_seconds) || 0),
+          quoteCount: Number(row.quote_count) || 0,
+          quotesPerMinute: Math.round((Number(row.qpm) || 0) * 100) / 100,
+        };
+      };
+
+      return {
+        totalVideos: Number(ov.total_videos) || 0,
+        totalQuotes: Number(ov.total_quotes) || 0,
+        uniqueGames: Number(ov.unique_games) || 0,
+        totalDurationSeconds: Math.round(Number(ov.total_duration_seconds) || 0),
+        oldestUpload: toDateOnly(ov.oldest_upload),
+        latestUpload: toDateOnly(ov.latest_upload),
+        channels: channelsRes.rows.map((r) => ({
+          name: r.name,
+          videos: Number(r.videos) || 0,
+          quotes: Number(r.quotes) || 0,
+          durationSeconds: Math.round(Number(r.duration_seconds) || 0),
+        })),
+        yapometer: {
+          averageQuotesPerMinute: yap.average_qpm != null
+            ? Math.round(Number(yap.average_qpm) * 100) / 100
+            : null,
+          medianQuotesPerMinute: yap.median_qpm != null
+            ? Math.round(Number(yap.median_qpm) * 100) / 100
+            : null,
+          sampleSize: Number(yap.sample_size) || 0,
+          yappiest: formatVideo(yap.yappiest),
+          quietest: formatVideo(yap.quietest),
+        },
+      };
+    } catch (error) {
+      console.error('Error fetching archive stats:', error);
+      throw new Error(`Failed to fetch archive stats: ${error.message}`);
+    } finally {
+      if (client) client.release();
     }
   },
 
