@@ -44,31 +44,36 @@ function shouldTrack(req) {
 
 // ---- anonymous visitor hash --------------------------------------------------
 
-// Daily rotating salt, persisted so hashes stay stable across server restarts
-// within the same day but can never be correlated across days. Cached per
-// tenant AND day: tenants can have separate databases (separate analytics_salt
-// rows), so a day-only cache would leak one tenant's salt to another and churn
-// visitor hashes mid-day.
-const saltCache = new Map(); // `${tenantId}|${day}` -> salt
+// Persistent per-tenant salt, stored in the existing analytics_salt table under
+// a fixed sentinel date so no schema migration is required. Keeping the salt
+// constant keeps visitor_hash stable across days and server restarts, letting
+// multi-day and all-time COUNT(DISTINCT visitor_hash) avoid double-counting
+// returning visitors. Cached per tenant because tenants can have separate
+// databases (separate analytics_salt rows).
+const STATIC_SALT_KEY = '1970-01-01';
+const saltCache = new Map(); // tenantId -> salt
 
-async function getDailySalt(pool, tenantId) {
-    const day = new Date().toISOString().slice(0, 10);
-    const cacheKey = `${tenantId}|${day}`;
+export function clearSaltCache() {
+    saltCache.clear();
+}
+
+export async function getVisitorSalt(pool, tenantId) {
+    const cacheKey = tenantId || 'default';
     if (saltCache.has(cacheKey)) return saltCache.get(cacheKey);
 
+    const today = new Date().toISOString().slice(0, 10);
     const fresh = crypto.randomBytes(32).toString('hex');
-    // Upsert-read: first writer wins, everyone gets the same salt for the day.
+    // Upsert-read: first writer wins, everyone gets the same persistent salt.
+    // On first run after migrating from daily rotation, reuse today's UTC salt
+    // if one already exists so hashes do not churn mid-day on deploy.
     const result = await pool.query(
-        `INSERT INTO analytics_salt (day, salt) VALUES ($1, $2)
+        `INSERT INTO analytics_salt (day, salt)
+         VALUES ($1, COALESCE((SELECT salt FROM analytics_salt WHERE day = $2), $3))
          ON CONFLICT (day) DO UPDATE SET salt = analytics_salt.salt
          RETURNING salt`,
-        [day, fresh]
+        [STATIC_SALT_KEY, today, fresh]
     );
     const salt = result.rows[0].salt;
-    // Drop yesterday's entries; keep other tenants' salts for today.
-    for (const key of saltCache.keys()) {
-        if (!key.endsWith(`|${day}`)) saltCache.delete(key);
-    }
     saltCache.set(cacheKey, salt);
     return salt;
 }
@@ -81,8 +86,8 @@ function clientIp(req) {
         || '';
 }
 
-async function visitorHash(req, pool, tenantId) {
-    const salt = await getDailySalt(pool, tenantId);
+export async function visitorHash(req, pool, tenantId) {
+    const salt = await getVisitorSalt(pool, tenantId);
     const ua = req.get('user-agent') || '';
     return crypto.createHash('sha256')
         .update(`${salt}|${clientIp(req)}|${ua}`)

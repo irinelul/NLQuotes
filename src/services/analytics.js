@@ -1,6 +1,6 @@
 // In-house privacy-friendly analytics client.
 // No cookies, no persistent cross-site identifiers — the server derives an
-// anonymous, daily-rotating visitor hash. This module only ships the event
+// anonymous, persistent visitor hash. This module only ships the event
 // itself, plus an *ephemeral* per-tab session id (sessionStorage) so the server
 // can stitch a visitor's journey (session_start → activity → session_end).
 // Respects the privacy-page opt-out (localStorage 'analytics_opt_out'),
