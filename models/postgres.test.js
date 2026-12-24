@@ -192,6 +192,11 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
     const beforePageHits = sql.slice(0, sql.indexOf('page_raw_hits AS'));
     expect(beforePageHits).not.toContain('to_tsvector');
     expect(beforePageHits).not.toContain('DISTINCT ON');
+    // `page_raw_hits` should reuse materialized `ordered` matches via unique (video_id, line_number) instead of rescanning GIN
+    const pageRawHitsCte = sql.slice(sql.indexOf('page_raw_hits AS'), sql.indexOf('page_hits AS'));
+    expect(sql).toContain('ordered AS MATERIALIZED');
+    expect(pageRawHitsCte).toContain('JOIN ordered o ON o.video_id = p.video_id');
+    expect(pageRawHitsCte).not.toContain('q.fts_doc @@');
     expect(params).toEqual(['speen moment', 'vinesaucefull', 100, 0, 10]);
     expect(vinesaucePool).toBeDefined();
   });

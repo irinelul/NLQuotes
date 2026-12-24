@@ -473,7 +473,7 @@ const quoteModel = {
         // When no video filters are active, joining `videos` is also deferred
         // until after grouping by `video_id`.
         return `
-          WITH ordered AS (
+          WITH ordered AS MATERIALIZED (
             SELECT q.video_id,
                    q.line_number,
                    LAG(q.line_number) OVER (PARTITION BY q.video_id ORDER BY q.line_number) AS prev_line
@@ -517,8 +517,8 @@ const quoteModel = {
                    (to_tsvector('simple', q.text) @@ ${tsQueryExpr}) AS in_line,
                    q.line_number - ROW_NUMBER() OVER (PARTITION BY p.video_id ORDER BY q.line_number) AS run
             FROM page p
-            JOIN quotes q ON q.video_id = p.video_id
-            WHERE q.fts_doc @@ ${tsQueryExpr}
+            JOIN ordered o ON o.video_id = p.video_id
+            JOIN quotes q ON q.video_id = o.video_id AND q.line_number = o.line_number
           ),
           page_hits AS (
             SELECT DISTINCT ON (h.video_id, h.run)
