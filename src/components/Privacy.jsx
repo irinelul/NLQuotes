@@ -6,8 +6,7 @@ import styles from './Privacy.module.css';
 const Privacy = () => {
   const navigate = useNavigate();
   const { isOptedOut, toggleOptOut } = useAnalyticsOptOut();
-  // Use build-time tenant config (no runtime checks needed)
-  const siteName = TENANT.displayName || TENANT.metadata?.siteName || 'NL Quotes';
+  const siteName = TENANT.metadata?.siteName || TENANT.displayName;
 
   const handleBack = () => {
     navigate('/');
@@ -23,7 +22,7 @@ const Privacy = () => {
         Go Back
       </button>
       <h2 className={styles.heading}>Privacy Policy</h2>
-      <p className={styles.paragraph}><strong>Last updated: July 2026</strong></p>
+      <p className={styles.paragraph}><strong>Last updated: December 2026</strong></p>
 
       <p className={styles.paragraph}>
         Your privacy is critically important to us at {siteName}. Our guiding principle is to collect the absolute minimum information necessary and to be transparent about it. This policy explains what we collect and why.
@@ -55,7 +54,7 @@ const Privacy = () => {
       <h3 className={styles.heading}>Core Privacy Principles</h3>
       <ul className={styles.list}>
         <li className={styles.listItem}><strong>We do not collect personal information.</strong> Your identity remains anonymous.</li>
-        <li className={styles.listItem}><strong>We do not use cookies</strong> or persistent tracking technologies.</li>
+        <li className={styles.listItem}><strong>We do not use cookies</strong>, tracking pixels, or cross-site tracking.</li>
         <li className={styles.listItem}><strong>We do not serve advertisements.</strong></li>
         <li className={styles.listItem}><strong>We do not sell or share data with third parties.</strong></li>
       </ul>
@@ -66,7 +65,7 @@ const Privacy = () => {
       </p>
       <ul className={styles.list}>
         <li className={styles.listItem}>
-          <strong>Anonymous Visitor Hashes:</strong> To count unique visitors without identifying anyone, we compute a short hash from your IP address and browser signature combined with a random value that changes every day. Your IP address is never stored, the hash cannot be reversed, and because the random value rotates daily, activity cannot be linked across days.
+          <strong>Anonymous Visitor Hashes:</strong> To count unique visitors without storing personal information, we compute a short, one-way hash from your IP address and browser signature combined with a random server-side salt. Your IP address is never stored and the hash cannot be reversed directly to your IP. Because the salt is kept constant, returning visits from the same IP and browser can be deduplicated across days.
         </li>
         <li className={styles.listItem}>
           <strong>Usage Events:</strong> We record events such as search terms, filters used (game, channel, year, sort order), page views, pagination, the page that referred you to the site, interactions with quotes (playing, copying, sharing, or flagging a quote), and general feature usage (switching theme, opening the changelog, submitting feedback, or following the GitHub link).
@@ -109,7 +108,7 @@ const Privacy = () => {
 
       <h3 className={styles.heading}>Cookies and Tracking</h3>
       <p className={styles.paragraph}>
-        We do not use cookies or any other persistent tracking technologies to monitor your browsing history on our site or across the web, and we honor your browser&apos;s &quot;Do Not Track&quot; and Global Privacy Control signals.
+        We do not use cookies or track you across other websites, and we honor your browser&apos;s &quot;Do Not Track&quot; and Global Privacy Control signals.
       </p>
 
       <h3 className={styles.heading}>Changes to This Policy</h3>
@@ -123,6 +122,7 @@ const Privacy = () => {
         <li className={styles.listItem}><strong>April 26, 2025:</strong> Updated our Privacy Policy to better reflect the anonymous analytics data collected (hashed identifiers, device/browser information, search terms, page views). Transitioned from using Simple Analytics to our own in-house analytics system. No new data collection was introduced — this is a clarification of existing practices.</li>
         <li className={styles.listItem}><strong>July 2026:</strong> Re-introduced our in-house analytics system alongside Umami. It records the usage events described above (searches, filters, quote interactions) using daily-rotating anonymous hashes — still no cookies, no IP storage, and no cross-day tracking. The opt-out button now covers both systems, and Do Not Track / Global Privacy Control signals are honored automatically.</li>
         <li className={styles.listItem}><strong>July 29, 2026:</strong> Removed Umami entirely. The tracking script is no longer loaded and no data is sent to it; our in-house system is now the only analytics on the site. This removes a third-party script from every page and reduces the data collected, rather than expanding it.</li>
+        <li className={styles.listItem}><strong>December 2026:</strong> Switched the anonymous visitor hash from a daily-rotating salt to a persistent server-side salt so unique visitors can be counted accurately across days. Still no cookies, no IP storage, and no cross-site tracking; opt-out and Do Not Track / Global Privacy Control remain unchanged.</li>
       </ul>
 
       <h3 className={styles.heading}>Contact</h3>

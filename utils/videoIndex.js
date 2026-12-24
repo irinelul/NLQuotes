@@ -3,6 +3,32 @@
 
 import { toDateOnly } from './dateOnly.js';
 
+function videoTitleQualifiers(list) {
+  const byTitle = new Map();
+  for (const video of list) {
+    const title = (video.title || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() || 'untitled video';
+    if (!byTitle.has(title)) byTitle.set(title, []);
+    byTitle.get(title).push(video);
+  }
+
+  // Distinguish repeated titles by upload date. Use the video ID when a date
+  // is missing or more than one video with the title was uploaded that day.
+  const qualifiers = new Map();
+  for (const videos of byTitle.values()) {
+    if (videos.length < 2) continue;
+    const dates = videos.map((video) => toDateOnly(video.uploadDate));
+    const dateCounts = new Map();
+    for (const date of dates) dateCounts.set(date, (dateCounts.get(date) || 0) + 1);
+    videos.forEach(({ videoId }, i) => {
+      const date = dates[i];
+      qualifiers.set(videoId, date && dateCounts.get(date) === 1
+        ? date
+        : [date, videoId].filter(Boolean).join(', '));
+    });
+  }
+  return qualifiers;
+}
+
 export function buildVideoIndex(list) {
   const position = new Map(); // videoId -> index in list (newest first)
   const byGame = new Map();   // gameName -> [index, ...] newest first
@@ -13,7 +39,8 @@ export function buildVideoIndex(list) {
       byGame.get(v.gameName).push(i);
     }
   });
-  return { list, ids: new Set(position.keys()), position, byGame, ...buildArchives(list, byGame) };
+  const titleQualifiers = videoTitleQualifiers(list);
+  return { list, ids: new Set(position.keys()), position, byGame, titleQualifiers, ...buildArchives(list, byGame) };
 }
 
 // Other video pages to link from a video page, so crawlers can walk from one
@@ -72,6 +99,8 @@ export function slugifyGame(name) {
     .replace(/^-+|-+$/g, '') || 'game';
 }
 
+const TOP_GAMES = 12;
+
 // months: Map 'YYYY-MM' -> [list index, ...]  (newest month first, newest video first)
 // games:  Map slug -> { slug, name, indices }  (alphabetical by name)
 // slugByGame: Map game name -> slug
@@ -79,7 +108,7 @@ export function slugifyGame(name) {
 // Slugs are assigned in alphabetical order of the game name, so two names that
 // slugify alike ("Game!" / "Game?") get the same slug each on every rebuild
 // unless a new colliding name sorts in ahead of them.
-export function buildArchives(list, byGame) {
+function buildArchives(list, byGame) {
   const months = new Map();
   list.forEach((v, i) => {
     const date = toDateOnly(v.uploadDate);
@@ -99,7 +128,13 @@ export function buildArchives(list, byGame) {
     slugByGame.set(name, slug);
   });
 
-  return { months, games, slugByGame };
+  // The games with the most videos, for the home page's crawlable links.
+  const topGames = [...games.values()]
+    .sort((a, b) => b.indices.length - a.indices.length || a.name.localeCompare(b.name, 'en'))
+    .slice(0, TOP_GAMES)
+    .map((g) => ({ slug: g.slug, name: g.name, count: g.indices.length }));
+
+  return { months, games, slugByGame, topGames };
 }
 
 // The archive pages a given video belongs to, for its breadcrumb links.

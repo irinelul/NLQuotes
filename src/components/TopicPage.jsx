@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import DOMPurify from 'dompurify';
+import { HighlightedQuoteText } from './HighlightedQuoteText';
 import { YouTubePlayer } from './YoutubePlayer';
 import { backdateTimestamp, formatDate, formatTimestamp } from '../services/dateHelpers';
 import { describeApiError } from '../services/apiError';
@@ -225,11 +225,10 @@ export const TopicPage = () => {
                         {formatTimestamp(backdateTimestamp(quote.timestamp_start))}
                       </button>
                       
-                      {/* Quote Text — the API highlights matches with <b>
-                          (ts_headline); sanitize and render it like the main
-                          search page instead of showing literal tags. */}
+                      {/* Quote Text — fast-paths plain text and clean ts_headline <b> tags,
+                          falling back to DOMPurify for any other markup. */}
                       <div className={styles.quoteText}>
-                        <p dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(quote.text, { ALLOWED_TAGS: ['b'] }) }} />
+                        <HighlightedQuoteText text={quote.text} as="p" />
                       </div>
                     </div>
                   ))}

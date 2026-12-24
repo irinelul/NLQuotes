@@ -1,12 +1,12 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import query from './services/quotes';
 import { track } from './services/analytics';
 import { describeApiError } from './services/apiError';
 import { useNavigate, Routes, Route, useSearchParams, useLocation } from 'react-router-dom';
 import ScrollToTop from './components/ScrollToTop';
+import { useTenantMetadata } from './hooks/useTenant';
 import { useFetchGames } from './hooks/useFetchGames';
-import { useSearchState } from './hooks/useSearchState';
 import SearchPage from './components/SearchPage';
 
 // Everything except the search page is split out of the initial bundle: these
@@ -30,20 +30,16 @@ function usePageviewTracking() {
 }
 
 const App = () => {
+    useTenantMetadata();
     usePageviewTracking();
-    const { resetState } = useSearchState();
     const [quotes, setQuotes] = useState([]);
     const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [totalPages, setTotalPages] = useState(0);
     const [totalQuotes, setTotalQuotes] = useState(0);
-    const [hasSearched, setHasSearched] = useState(false);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
     
-    const strict = false;
-
     const games = useFetchGames();
 
     // Extract URL params at the top of the component
@@ -53,6 +49,13 @@ const App = () => {
     const year = searchParams.get('year') || '';
     const sort = searchParams.get('sort') || 'default';
     const game = searchParams.get('game') || 'all';
+
+    // A direct search link should start in its loading state, without first
+    // painting the homepage tips while the fetch effect waits to run.
+    const hasGameFilter = game !== 'all' && game.trim().length > 2;
+    const shouldFetch = searchTerm.trim().length > 2 || (!searchTerm.trim() && hasGameFilter);
+    const [loading, setLoading] = useState(shouldFetch);
+    const [hasSearched, setHasSearched] = useState(shouldFetch);
 
     // Track the previous search term. The URL-param effect uses this to tell a
     // NEW query (different term → clear stale results, show the first-load
@@ -82,43 +85,49 @@ const App = () => {
     }, [year]);
 
 
-    // Declared above the effect that calls it: an effect reaching forward to a
-    // function defined further down is a temporal-dead-zone hazard the moment
-    // that call stops being deferred, which is what the hooks lint flags.
-    const fetchQuotes = useCallback(async (pageNum, channelVal, yearVal, sortVal, strictMode, gameVal) => {
-        const seq = ++fetchSeqRef.current;
-        try {
-            const response = await query.getAll(
-                searchTerm,
-                pageNum,
-                strictMode,
-                channelVal,
-                "searchText",
-                yearVal,
-                sortVal,
-                gameVal
-            );
-            if (seq !== fetchSeqRef.current) return; // stale response — a newer request is in flight
-            setQuotes(response.data || []);
-            setTotalPages(Math.ceil((response.total || 0) / 10));
-            setTotalQuotes(response.totalQuotes || 0);
-        } catch (error) {
-            if (seq !== fetchSeqRef.current) return;
-            console.error('Error fetching quotes:', error);
-            setError(describeApiError(error, 'search'));
-            setQuotes([]);
-            setTotalPages(0);
-            setTotalQuotes(0);
-        } finally {
-            if (seq === fetchSeqRef.current) setLoading(false);
-        }
-    }, [searchTerm]);
-
     // Effect to handle URL parameter changes (supports both FTS search and game-only browsing)
     useEffect(() => {
-        const hasValidTerm = searchTerm.trim().length > 2;
-        const hasGameFilter = Boolean(game && game !== 'all' && game.trim().length > 2);
-        if (hasValidTerm || (!searchTerm.trim() && hasGameFilter)) {
+        const controller = new AbortController();
+
+        async function fetchQuotes(params) {
+            const seq = ++fetchSeqRef.current;
+            try {
+                const response = await query.getAll(params, { signal: controller.signal });
+                if (seq !== fetchSeqRef.current) return; // stale response — a newer request is in flight
+                setQuotes(response.data || []);
+                setTotalPages(Math.ceil((response.total || 0) / 10));
+                setTotalQuotes(response.totalQuotes || 0);
+            } catch (error) {
+                if (seq !== fetchSeqRef.current) return;
+                if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError' || error?.name === 'AbortError') {
+                    return;
+                }
+                console.error('Error fetching quotes:', error);
+                setError(describeApiError(error, 'search'));
+                setQuotes([]);
+                setTotalPages(0);
+                setTotalQuotes(0);
+            } finally {
+                if (seq === fetchSeqRef.current) setLoading(false);
+            }
+        }
+
+        if (shouldFetch) {
+            const params = { search: searchTerm, page, channel, year, sort, game };
+            const cached = query.getCached(params);
+            if (cached) {
+                // Instant paint for cached/prefetched pages with zero loading flicker
+                fetchSeqRef.current++;
+                prevSearchTermRef.current = searchTerm;
+                setError(null);
+                setHasSearched(true);
+                setQuotes(cached.data || []);
+                setTotalPages(Math.ceil((cached.total || 0) / 10));
+                setTotalQuotes(cached.totalQuotes || 0);
+                setLoading(false);
+                return () => controller.abort();
+            }
+
             // Clear previous results ONLY when the search TERM changes. A new
             // term means any currently-mounted results belong to a different
             // query, so dimming them would show the wrong videos/total (a
@@ -132,14 +141,16 @@ const App = () => {
             setLoading(true);
             setError(null);
             setHasSearched(true);
-            fetchQuotes(page, channel, year, sort, strict, game);
+            fetchQuotes(params);
         } else if (!searchTerm && !hasGameFilter) {
             setQuotes([]);
             setTotalPages(0);
             setTotalQuotes(0);
             setHasSearched(false);
         }
-    }, [searchTerm, page, channel, year, sort, game, strict, fetchQuotes]);
+
+        return () => controller.abort();
+    }, [searchTerm, page, channel, year, sort, game, hasGameFilter, shouldFetch]);
 
     // One event per filter interaction; the resulting search (with the full
     // parameter set and result counts) is logged server-side.
@@ -186,17 +197,6 @@ const App = () => {
         }
     };
 
-    const handleKeyPress = (event) => {
-        if (event.key === 'Enter' && !loading) {
-            if (searchInput.trim().length > 2 || (searchInput.trim().length === 0 && game !== 'all')) {
-                navigate(buildSearchUrl({ q: searchInput.trim(), page: 1 }));
-            } else {
-                setError('Please enter at least 3 characters to search');
-                setTimeout(() => setError(null), 3000);
-            }
-        }
-    };
-
     const handlePageChange = (newPage) => {
         track('pagination', {
             page: newPage,
@@ -207,6 +207,11 @@ const App = () => {
         // leaves you at the bottom of the next page's results.
         window.scrollTo(0, 0);
         navigate(buildSearchUrl({ page: newPage }));
+    };
+
+    const handlePrefetchPage = (targetPage) => {
+        if (!shouldFetch || targetPage < 1 || targetPage > totalPages) return;
+        query.prefetch({ search: searchTerm, page: targetPage, channel, year, sort, game });
     };
     const handleGameChange = (e) => {
         const value = e.target.value;
@@ -220,7 +225,7 @@ const App = () => {
     };
 
     // Helper to build URL with all current params and overrides
-    function buildSearchUrl(overrides = {}, basePath = '/search') {
+    function buildSearchUrl(overrides) {
         const params = {
             q: searchTerm,
             page,
@@ -235,7 +240,7 @@ const App = () => {
             .filter(([, v]) => v && v !== 'all' && v !== 'default' && v !== 1 && v !== '1')
             .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
             .join('&');
-        return `${basePath}?${query}`;
+        return `/search?${query}`;
     }
 
     const handleRandomQuotes = async () => {
@@ -275,8 +280,13 @@ const App = () => {
     };
 
     const handleResetSearch = () => {
-        resetState();
+        // Ignore an outstanding search or random request after returning home.
+        fetchSeqRef.current++;
+        setLoading(false);
+        setError(null);
         setQuotes([]);
+        setSearchInput('');
+        setYearInput('');
         setHasSearched(false);
         navigate('/', { replace: true });
     };
@@ -304,21 +314,11 @@ const App = () => {
         }
     };
 
-    const handleLogoClick = () => {
-        window.scrollTo(0, 0);
-        resetState();
-        setQuotes([]);
-        setHasSearched(false);
-        navigate("/", { replace: true });
-    };
-
     const searchPageElement = <SearchPage
         searchInput={searchInput}
         setSearchInput={setSearchInput}
         yearInput={yearInput}
-        setYearInput={setYearInput}
         handleSearch={handleSearch}
-        handleKeyPress={handleKeyPress}
         handleResetSearch={handleResetSearch}
         handleRandomQuotes={handleRandomQuotes}
         handleChannelChange={handleChannelChange}
@@ -339,13 +339,11 @@ const App = () => {
         quotes={quotes}
         searchTerm={searchTerm}
         numberFormatter={numberFormatter}
-        strict={strict}
         feedbackModalOpen={feedbackModalOpen}
         setFeedbackModalOpen={setFeedbackModalOpen}
         handleFeedbackSubmit={handleFeedbackSubmit}
-        handleLogoClick={handleLogoClick}
-        fetchQuotes={fetchQuotes}
         handlePageChange={handlePageChange}
+        handlePrefetchPage={handlePrefetchPage}
     />;
 
     return (
@@ -362,8 +360,7 @@ const App = () => {
                 <Route path="/changelog" element={<Changelog />} />
                 <Route path="/stats" element={<Stats />} />
                 <Route path="/topic/:term" element={<TopicPage />} />
-                {/* The server answers these with a 404 status (SPA_ROUTES in
-                    index.js); this is the body that goes with it. */}
+                {/* The server answers unknown routes with a 404 status. */}
                 <Route path="*" element={
                     <main style={{ textAlign: 'center', padding: '80px 20px' }}>
                         <h1>Page not found</h1>

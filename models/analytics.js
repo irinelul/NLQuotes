@@ -2,9 +2,6 @@ import crypto from 'crypto';
 import { getPoolForTenant } from './postgres.js';
 import { categorizeReferrer } from './referrer.js';
 
-// Convenience re-export so callers can import everything from one module.
-export { categorizeReferrer } from './referrer.js';
-
 // In-house privacy-friendly analytics (see migrations/003_create_analytics_events.sql).
 // Every write here is fire-and-forget: analytics must never slow down or break
 // a user-facing request, so callers do NOT await and all errors are swallowed
@@ -16,6 +13,7 @@ const CLIENT_EVENT_TYPES = new Set([
     'pagination',
     'quote_play',
     'quote_copy',
+    'quote_link_copy',      // link to a moment (/video/:id?t=) copied from a search result
     'youtube_open',
     'tweet_share',
     'quote_flag',
@@ -37,7 +35,7 @@ const CLIENT_EVENT_TYPES = new Set([
 // A request is trackable unless the user opted out on the privacy page
 // (the frontend then sends X-NLQ-Opt-Out) or the browser broadcasts
 // Do Not Track / Global Privacy Control.
-export function shouldTrack(req) {
+function shouldTrack(req) {
     if (req.get('x-nlq-opt-out') === '1') return false;
     if (req.get('dnt') === '1') return false;
     if (req.get('sec-gpc') === '1') return false;
@@ -46,31 +44,36 @@ export function shouldTrack(req) {
 
 // ---- anonymous visitor hash --------------------------------------------------
 
-// Daily rotating salt, persisted so hashes stay stable across server restarts
-// within the same day but can never be correlated across days. Cached per
-// tenant AND day: tenants can have separate databases (separate analytics_salt
-// rows), so a day-only cache would leak one tenant's salt to another and churn
-// visitor hashes mid-day.
-const saltCache = new Map(); // `${tenantId}|${day}` -> salt
+// Persistent per-tenant salt, stored in the existing analytics_salt table under
+// a fixed sentinel date so no schema migration is required. Keeping the salt
+// constant keeps visitor_hash stable across days and server restarts, letting
+// multi-day and all-time COUNT(DISTINCT visitor_hash) avoid double-counting
+// returning visitors. Cached per tenant because tenants can have separate
+// databases (separate analytics_salt rows).
+const STATIC_SALT_KEY = '1970-01-01';
+const saltCache = new Map(); // tenantId -> salt
 
-async function getDailySalt(pool, tenantId) {
-    const day = new Date().toISOString().slice(0, 10);
-    const cacheKey = `${tenantId}|${day}`;
+export function clearSaltCache() {
+    saltCache.clear();
+}
+
+export async function getVisitorSalt(pool, tenantId) {
+    const cacheKey = tenantId || 'default';
     if (saltCache.has(cacheKey)) return saltCache.get(cacheKey);
 
+    const today = new Date().toISOString().slice(0, 10);
     const fresh = crypto.randomBytes(32).toString('hex');
-    // Upsert-read: first writer wins, everyone gets the same salt for the day.
+    // Upsert-read: first writer wins, everyone gets the same persistent salt.
+    // On first run after migrating from daily rotation, reuse today's UTC salt
+    // if one already exists so hashes do not churn mid-day on deploy.
     const result = await pool.query(
-        `INSERT INTO analytics_salt (day, salt) VALUES ($1, $2)
+        `INSERT INTO analytics_salt (day, salt)
+         VALUES ($1, COALESCE((SELECT salt FROM analytics_salt WHERE day = $2), $3))
          ON CONFLICT (day) DO UPDATE SET salt = analytics_salt.salt
          RETURNING salt`,
-        [day, fresh]
+        [STATIC_SALT_KEY, today, fresh]
     );
     const salt = result.rows[0].salt;
-    // Drop yesterday's entries; keep other tenants' salts for today.
-    for (const key of saltCache.keys()) {
-        if (!key.endsWith(`|${day}`)) saltCache.delete(key);
-    }
     saltCache.set(cacheKey, salt);
     return salt;
 }
@@ -83,8 +86,8 @@ function clientIp(req) {
         || '';
 }
 
-async function visitorHash(req, pool, tenantId) {
-    const salt = await getDailySalt(pool, tenantId);
+export async function visitorHash(req, pool, tenantId) {
+    const salt = await getVisitorSalt(pool, tenantId);
     const ua = req.get('user-agent') || '';
     return crypto.createHash('sha256')
         .update(`${salt}|${clientIp(req)}|${ua}`)
@@ -94,7 +97,7 @@ async function visitorHash(req, pool, tenantId) {
 
 // ---- user agent parsing (coarse on purpose — device class, not fingerprint) --
 
-export function parseUserAgent(ua = '') {
+function parseUserAgent(ua = '') {
     let device = 'desktop';
     if (/ipad|tablet/i.test(ua)) device = 'tablet';
     else if (/mobi|iphone|android.*mobile/i.test(ua)) device = 'mobile';
@@ -167,7 +170,7 @@ function requestContext(req) {
 // API calls, so server-logged events join the same session as the client ones.
 // Only a UUID is accepted; anything else is dropped rather than stored.
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function sessionIdFrom(req) {
+function sessionIdFrom(req) {
     const sid = req.get('x-nlq-session');
     return sid && SESSION_ID_RE.test(sid) ? sid.toLowerCase() : null;
 }
@@ -179,7 +182,13 @@ export function logServerEvent(req, event) {
     const ctx = requestContext(req);
     if (ctx.device === 'bot') return;
     const tenant = req.tenant;
-    const pool = getPoolForTenant(tenant);
+    let pool;
+    try {
+        pool = getPoolForTenant(tenant);
+    } catch (error) {
+        console.error('[Analytics] failed to get tenant pool:', error.message);
+        return;
+    }
     // Server-side search events have no body.referrer, so derive the referrer
     // from the request's Referer header and categorize it for source dashboards.
     const referrer = req.get('referer') || null;
@@ -196,38 +205,6 @@ export function logServerEvent(req, event) {
             ...event,
         }))
         .catch((err) => console.error('[Analytics] failed to log server event:', err.message));
-}
-
-// Top search terms for the sitemap: what people actually searched recently,
-// with when they last searched it. Only terms that found enough quotes to
-// earn a topic page. Returns [] on any failure so the sitemap never breaks.
-export async function getTopSearchTopics(tenant, { days = 30, limit = 15, minQuotes = 10 } = {}) {
-    try {
-        const pool = getPoolForTenant(tenant);
-        const result = await pool.query(
-            `SELECT search_term AS term,
-                    count(*) AS searches,
-                    max(created_at) AS last_searched
-             FROM analytics_events
-             WHERE event_type = 'search'
-               AND search_term IS NOT NULL
-               AND result_quotes >= $3
-               AND created_at >= now() - ($1 || ' days')::interval
-               AND tenant_id = $2
-             GROUP BY search_term
-             ORDER BY count(*) DESC, max(created_at) DESC
-             LIMIT $4`,
-            [days, tenant?.id || 'default', minQuotes, limit]
-        );
-        return result.rows.map((r) => ({
-            term: r.term,
-            searches: parseInt(r.searches),
-            lastSearched: r.last_searched,
-        }));
-    } catch (err) {
-        console.error('[Analytics] failed to load top search topics:', err.message);
-        return [];
-    }
 }
 
 // Every distinct search term that would have minted a /topic/ page, for the
@@ -254,6 +231,76 @@ export async function getRemovedTopicTerms(tenant, { limit = 45000 } = {}) {
     } catch (err) {
         console.error('[Analytics] failed to load removed topic terms:', err.message);
         return [];
+    }
+}
+
+// Lightweight 30-day community highlights for /stats: the single most-played
+// video and the top repeated zero-result searches ("unanswered prayers").
+// Returns null if analytics_events is absent or the query fails so the rest of
+// /stats still renders cleanly.
+export async function getCommunityHighlights(tenant) {
+    try {
+        const pool = getPoolForTenant(tenant);
+        const tenantId = tenant?.id || 'default';
+
+        const [playedRes, unansweredRes] = await Promise.all([
+            pool.query(
+                `SELECT e.video_id,
+                        v.title,
+                        v.channel_source,
+                        v.upload_date,
+                        count(*)::int AS plays
+                 FROM analytics_events e
+                 JOIN videos v ON v.video_id = e.video_id
+                 WHERE e.event_type = 'quote_play'
+                   AND e.tenant_id = $1
+                   AND e.video_id IS NOT NULL
+                   AND e.created_at >= now() - interval '30 days'
+                 GROUP BY e.video_id, v.title, v.channel_source, v.upload_date
+                 ORDER BY plays DESC, e.video_id ASC
+                 LIMIT 1`,
+                [tenantId]
+            ),
+            pool.query(
+                `SELECT lower(btrim(search_term)) AS term,
+                        count(*)::int AS searches
+                 FROM analytics_events
+                 WHERE event_type = 'search'
+                   AND tenant_id = $1
+                   AND result_quotes = 0
+                   AND search_term IS NOT NULL
+                   AND btrim(search_term) <> ''
+                   AND created_at >= now() - interval '30 days'
+                 GROUP BY 1
+                 ORDER BY searches DESC, term ASC
+                 LIMIT 5`,
+                [tenantId]
+            ),
+        ]);
+
+        const top = playedRes.rows[0] || null;
+        const unansweredSearches = unansweredRes.rows.map((r) => ({
+            term: r.term,
+            searches: Number(r.searches) || 0,
+        }));
+
+        if (!top && unansweredSearches.length === 0) return null;
+
+        return {
+            windowDays: 30,
+            mostPlayedVideo: top
+                ? {
+                    videoId: top.video_id,
+                    title: top.title,
+                    channel: top.channel_source,
+                    plays: Number(top.plays) || 0,
+                }
+                : null,
+            unansweredSearches,
+        };
+    } catch (err) {
+        console.error('[Analytics] failed to load community highlights:', err.message);
+        return null;
     }
 }
 

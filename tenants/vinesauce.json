@@ -1,21 +1,20 @@
 {
     "id": "vinesauce",
-    "name": "vinesauce",
+    "name": "Vinesauce",
     "displayName": "Vinesauce",
-    "hostnames": ["vinesauce.com", "www.vinesauce.com", "localhost"],
+    "hostnames": ["vinesauce.com", "www.vinesauce.com"],
     "port": 3002,
     "branding": {
       "logo": "/vinesauce/vinesauce.jpg",
       "logoFallback": "/vinesauce/vinesauce.jpg",
       "favicon": "/vinesauce/vinesauce.jpg",
-      "primaryColor": "#4CAF50",
-      "theme": "northernlion"
+      "primaryColor": "#4CAF50"
     },
     "metadata": {
       "title": "Vinesauce - Search Vinesauce Quotes",
       "description": "Search through thousands of quotes from Vinesauce's videos. Find memorable moments, funny quotes, and more.",
       "keywords": "Vinesauce, quotes, search, videos, music, youtube",
-      "ogImage": "/Vinesauce.jpg",
+      "ogImage": "/vinesauce/vinesauce.jpg",
       "siteName": "Vinesauce"
     },
     "texts": {
@@ -25,8 +24,7 @@
       "disclaimer": "This site is not affiliated with Vinesauce. All quotes are from publicly available videos.",
       "totalQuotesLabel": "Total quotes found:",
       "noResultsMessage": "No quotes found. Try a different search term.",
-      "loadingMessage": "Loading...",
-      "errorMessage": "Unable to connect to database."
+      "loadingMessage": "Loading..."
     },
     "channels": [
       { "id": "all", "name": "All Sources" },
@@ -37,11 +35,6 @@
       "envVar": "DATABASE_URL_VINESAUCE",
       "description": "PostgreSQL database for quotes"
     },
-    "grafana": {
-      "dashboardUrl": "https://stats.nlquotes.com/public-dashboards/03922ecbf3eb4154aa432d291d75b817",
-      "mobileDashboardUrl": "https://stats.nlquotes.com/public-dashboards/03922ecbf3eb4154aa432d291d75b817",
-      "useHostname": true
-    },
     "gameFilter": {
       "enabled": false,
       "label": "Series",
@@ -49,4 +42,3 @@
       "resetTooltipText": "Reset Series filter"
     }
   }
-  

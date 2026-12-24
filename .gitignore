@@ -1,23 +1,18 @@
-node_modules
-/node_modules
-.env
+node_modules/
 dist/
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 .DS_Store
 
-# Large uncompressed backup files (use archived versions instead)
-backup/*.sql
-
+# Local database backups and exports
 backup/
 *.dump
 *.rar
 *.csv
 
-# Local agent/tooling scratch (not part of the app)
+# Local editor and agent files
+/.idea/
 /.pi/
 /.pi-subagents/
 /agents.md

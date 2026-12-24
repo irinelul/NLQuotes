@@ -1,26 +1,21 @@
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
+import { escapeHtml, resolveSite } from './tenantPage.js';
 
 // Body for retired /topic/ URLs. Served with HTTP 410 Gone — the status code is
 // what Google acts on, so the body is free to be useful to the handful of humans
 // who land here from a stale search result. noindex is belt-and-braces: a 410
 // already drops the URL, but if anything ever downgrades the status to 200 this
 // still keeps it out of the index.
-export function renderRemovedTopicHtml({ term, siteBaseUrl, siteName = 'NLQuotes' }) {
+export function renderRemovedTopicHtml({ term, ...options }) {
+  const { siteBaseUrl, siteName, favicon } = resolveSite(options);
   const safeTerm = escapeHtml(term || '');
-  const safeSiteName = escapeHtml(siteName || 'NLQuotes');
+  const safeSiteName = escapeHtml(siteName);
   const searchUrl = `${siteBaseUrl}/?q=${encodeURIComponent(term || '')}`;
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="${escapeHtml(favicon)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex,follow" />
   <title>Page removed — ${safeSiteName}</title>

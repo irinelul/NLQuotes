@@ -1,0 +1,87 @@
+name: Security Audit
+
+on:
+  schedule:
+    # Daily CVE check at 07:30 UTC
+    - cron: "30 7 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+  pull_request:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Audit dependencies for CVEs
+        run: |
+          set +e
+          npm audit --json --audit-level=moderate > audit-report.json
+          AUDIT_EXIT=$?
+          set -e
+
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("audit-report.json", "utf8"));
+            const counts = report.metadata?.vulnerabilities || {};
+            const total = (counts.moderate || 0) + (counts.high || 0) + (counts.critical || 0);
+            const lines = [
+              "## npm Security Audit",
+              "",
+              `Critical: **${counts.critical || 0}** | High: **${counts.high || 0}** | Moderate: **${counts.moderate || 0}** | Low: **${counts.low || 0}**`,
+              "",
+            ];
+            const vulns = Object.values(report.vulnerabilities || {}).filter((v) =>
+              ["moderate", "high", "critical"].includes(v.severity)
+            );
+            if (vulns.length > 0) {
+              lines.push("| Package | Severity | Advisories | Fix Available |");
+              lines.push("| --- | --- | --- | --- |");
+              for (const v of vulns) {
+                const advisories = (v.via || [])
+                  .filter((item) => typeof item === "object" && item.url)
+                  .map((item) => `[${item.title || item.url}](${item.url})`)
+                  .join("<br>") || "transitive";
+                const fix = v.fixAvailable === true
+                  ? "Yes (`npm audit fix`)"
+                  : typeof v.fixAvailable === "object"
+                    ? `${v.fixAvailable.name}@${v.fixAvailable.version}${v.fixAvailable.isSemVerMajor ? " (major)" : ""}`
+                    : "No";
+                lines.push(`| \`${v.name}\` | **${v.severity}** | ${advisories} | ${fix} |`);
+              }
+            } else {
+              lines.push("No moderate, high, or critical vulnerabilities found.");
+            }
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            }
+            console.log(lines.join("\n"));
+          '
+
+          if [ "$AUDIT_EXIT" -ne 0 ]; then
+            echo ""
+            npm audit --audit-level=moderate || true
+            exit "$AUDIT_EXIT"
+          fi

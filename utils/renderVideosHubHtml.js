@@ -1,3 +1,4 @@
+import { escapeHtml, resolveSite, renderArchiveLink, renderSiteHeader } from './tenantPage.js';
 import { toDateOnly as isoDate } from './dateOnly.js';
 import { monthPath } from './videoIndex.js';
 
@@ -7,7 +8,8 @@ const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 // whole back catalogue two clicks from the hub: without it the only route to
 // an old video is walking the numbered pages one window at a time.
 // months: [{ ym: 'YYYY-MM', count }] newest first.
-function renderBrowse(months, gameCount, siteBaseUrl) {
+function renderBrowse(months, gameCount, site) {
+  const { siteBaseUrl, archive } = site;
   if (!months?.length) return '';
   const byYear = new Map();
   for (const m of months) {
@@ -23,20 +25,10 @@ function renderBrowse(months, gameCount, siteBaseUrl) {
   return `
     <section class="browse">
       <h2>Browse the archive</h2>
-      ${gameCount ? `<p class="sub"><a href="${siteBaseUrl}/videos/games">Browse by game</a> &middot; ${Number(gameCount).toLocaleString('en-US')} games</p>` : ''}
+      ${gameCount && archive.enabled ? `<p class="sub">${renderArchiveLink(site)} &middot; ${Number(gameCount).toLocaleString('en-US')} ${escapeHtml(archive.plural)}</p>` : ''}
       ${rows}
     </section>`;
 }
-
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 
 const pagePath = (n) => (n <= 1 ? '/videos' : `/videos/page/${n}`);
 
@@ -52,24 +44,20 @@ export function renderVideosHubHtml({
   page,
   totalPages,
   totalVideos,
-  siteBaseUrl,
   months = [],
   gameCount = 0,
-  siteName = 'NLQuotes',
-  creatorName = 'Northernlion',
-  logoPath = '/nlquotes/nlquotes.svg',
-  logoFallbackPath = '/nlquotes/NLogo.png',
+  ...options
 }) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator, favicon } = site;
   const canonical = `${siteBaseUrl}${pagePath(page)}`;
-  const safeSiteName = escapeHtml(siteName || 'NLQuotes');
-  const safeCreatorName = escapeHtml(creatorName || 'Northernlion');
-  const safeLogoUrl = `${siteBaseUrl}${escapeHtml(logoPath || '/nlquotes/nlquotes.svg')}`;
-  const safeLogoFallbackUrl = `${siteBaseUrl}${escapeHtml(logoFallbackPath || '/nlquotes/NLogo.png')}`;
+  const safeSiteName = escapeHtml(siteName);
+  const safeCreatorName = escapeHtml(creator);
   // "Latest", not "All": this lists the current rollout batch (videos newer than
   // VIDEO_INDEX_SINCE), not the full 23k archive. Calling it "All videos" would
   // be wrong for users and for Google.
   const description =
-    `The ${Number(totalVideos || 0).toLocaleString()} most recent ${creatorName || 'Northernlion'} videos with full searchable transcripts` +
+    `The ${Number(totalVideos || 0).toLocaleString()} most recent ${creator} videos with full searchable transcripts` +
     (totalPages > 1 ? ` (page ${page} of ${totalPages})` : '') + '.';
 
   const rowsHtml = videos.map((v) => {
@@ -111,6 +99,7 @@ export function renderVideosHubHtml({
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="${escapeHtml(favicon)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
   <link rel="canonical" href="${canonical}" />
@@ -175,13 +164,7 @@ export function renderVideosHubHtml({
 </head>
 <body>
 
-  <header class="site-header">
-    <a href="${siteBaseUrl}/">
-      <img src="${safeLogoUrl}" alt="${safeSiteName}" class="site-logo" width="28" height="32"
-           onerror="this.src='${safeLogoFallbackUrl}'" />
-    </a>
-    <a href="${siteBaseUrl}/" class="site-name">${safeSiteName}</a>
-  </header>
+  ${renderSiteHeader(site)}
 
   <main class="page">
     <h1>Latest videos</h1>
@@ -196,15 +179,11 @@ export function renderVideosHubHtml({
       ${numbered.join('')}
       ${nextLink}
     </nav>
-    ${renderBrowse(months, gameCount, siteBaseUrl)}
+    ${renderBrowse(months, gameCount, site)}
 
     <footer class="site-footer">
-<<<<<<< HEAD
-      <a href="${siteBaseUrl}/">&larr; Back to NLQuotes</a>
-      <a href="${siteBaseUrl}/videos/games">Browse by game</a>
-=======
       <a href="${siteBaseUrl}/">&larr; Back to ${safeSiteName}</a>
->>>>>>> 6b75db3 (feat(search): normalized v2 schema queries + 3-line window FTS deduplication)
+      ${renderArchiveLink(site)}
     </footer>
   </main>
 

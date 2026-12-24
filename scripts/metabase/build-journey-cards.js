@@ -83,9 +83,12 @@ function datasetQuery(sql) {
 // `viz` is the dashcard visualization_settings for bar/table/scalar parity with
 // existing cards (card 47 sets graph.dimensions/graph.metrics for its bars).
 // ---------------------------------------------------------------------------
+// Keep entry/exit path charts focused on real app routes (exclude 404/spam probes).
+const KNOWN_PATH = (col = 'path') => `(${col} = '/' OR ${col} ~ '^/(search|stats|privacy|changelog|video|videos|topic)(/|$)')`;
+
 const CARDS = [
   {
-    name: 'Traffic sources',
+    name: 'Where visitors come from',
     display: 'bar',
     description: 'Distinct sessions per referrer source over the last 30 days.',
     dim: 'Source', metric: 'Sessions',
@@ -101,22 +104,22 @@ const CARDS = [
   {
     name: 'Top entry pages',
     display: 'bar',
-    description: 'Most common session-start pages over the last 30 days.',
+    description: 'Most common session-start pages over the last 30 days (known app routes only).',
     dim: 'Entry page', metric: 'Sessions',
-    sql: `SELECT path AS "Entry page", count(*) AS "Sessions" FROM analytics_events WHERE event_type='session_start' AND created_at >= now()-interval '30 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 15;`,
+    sql: `SELECT path AS "Entry page", count(*) AS "Sessions" FROM analytics_events WHERE event_type='session_start' AND ${KNOWN_PATH('path')} AND created_at >= now()-interval '30 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 15;`,
   },
   {
     name: 'Top exit pages',
     display: 'bar',
-    description: 'Most common session-end pages over the last 30 days.',
+    description: 'Most common session-end pages over the last 30 days (known app routes only).',
     dim: 'Exit page', metric: 'Sessions',
-    sql: `SELECT path AS "Exit page", count(*) AS "Sessions" FROM analytics_events WHERE event_type='session_end' AND created_at >= now()-interval '30 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 15;`,
+    sql: `SELECT path AS "Exit page", count(*) AS "Sessions" FROM analytics_events WHERE event_type='session_end' AND ${KNOWN_PATH('path')} AND created_at >= now()-interval '30 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 15;`,
   },
   {
-    name: 'Avg session duration (s)',
+    name: 'Avg session (min)',
     display: 'scalar',
-    description: 'Average session duration in seconds (sessions with >=2 events), last 30 days.',
-    sql: `SELECT round(avg(dur)) AS v FROM (SELECT session_id, EXTRACT(EPOCH FROM (max(created_at)-min(created_at))) AS dur FROM analytics_events WHERE created_at >= now()-interval '30 days' AND session_id IS NOT NULL GROUP BY 1 HAVING count(*)>=2) s;`,
+    description: 'Average session duration in minutes (sessions with >=2 events), last 30 days.',
+    sql: `SELECT round((avg(dur) / 60.0)::numeric, 1) AS v FROM (SELECT session_id, EXTRACT(EPOCH FROM (max(created_at)-min(created_at))) AS dur FROM analytics_events WHERE created_at >= now()-interval '30 days' AND session_id IS NOT NULL GROUP BY 1 HAVING count(*)>=2) s;`,
   },
   {
     name: 'Events per session',
@@ -127,8 +130,8 @@ const CARDS = [
   {
     name: 'Entry to exit paths',
     display: 'table',
-    description: 'Most frequent entry-page -> exit-page paths over the last 30 days.',
-    sql: `SELECT e.path AS "Entry", x.path AS "Exit", count(*) AS "Sessions" FROM analytics_events e JOIN analytics_events x ON x.session_id=e.session_id AND x.tenant_id=e.tenant_id AND x.event_type='session_end' WHERE e.event_type='session_start' AND e.created_at >= now()-interval '30 days' GROUP BY 1,2 ORDER BY 3 DESC LIMIT 15;`,
+    description: 'Most frequent entry-page -> exit-page paths over the last 30 days (known app routes only).',
+    sql: `SELECT e.path AS "Entry", x.path AS "Exit", count(*) AS "Sessions" FROM analytics_events e JOIN analytics_events x ON x.session_id=e.session_id AND x.tenant_id=e.tenant_id AND x.event_type='session_end' AND x.created_at >= now()-interval '30 days' WHERE e.event_type='session_start' AND ${KNOWN_PATH('e.path')} AND ${KNOWN_PATH('x.path')} AND e.created_at >= now()-interval '30 days' GROUP BY 1,2 ORDER BY 3 DESC, 1, 2 LIMIT 15;`,
   },
   {
     name: 'Bounce rate %',
@@ -140,7 +143,7 @@ const CARDS = [
     name: 'Exit-beacon coverage %',
     display: 'scalar',
     description: 'Data-quality: share of sessions with a session_end beacon (last 30 days, %).',
-    sql: `SELECT round(100.0*count(DISTINCT CASE WHEN event_type='session_end' THEN session_id END)/nullif(count(DISTINCT CASE WHEN event_type='session_start' THEN session_id END),0),1) AS v FROM analytics_events WHERE created_at >= now()-interval '30 days' AND session_id IS NOT NULL;`,
+    sql: `SELECT round(100.0*count(DISTINCT CASE WHEN event_type='session_end' THEN session_id END)/nullif(count(DISTINCT CASE WHEN event_type='session_start' THEN session_id END),0),1) AS v FROM analytics_events WHERE event_type IN ('session_start','session_end') AND created_at >= now()-interval '30 days' AND session_id IS NOT NULL;`,
   },
 ];
 
@@ -148,18 +151,15 @@ const CARDS = [
 // Matches existing conventions: section heading is a 24x1 text card; scalars are
 // 6x3 tiles (like cards 40/41/52/53); bars/tables are 12x6 (like card 47); the
 // wide entry->exit table spans the full 24-col width. No overlaps.
-const HEADING_TEXT = '## 🧭 Session journey';
+// Note: Top entry/exit pages, Entry to exit paths, Events per session, and
+// Exit-beacon coverage % remain saved as cards in Metabase for internal use,
+// but were intentionally removed from the public dashboard to cut noise.
+const HEADING_TEXT = '## 🌍 Who, when & where';
 const LAYOUT = [
-  { kind: 'heading', text: HEADING_TEXT, row: 0, col: 0, size_x: 24, size_y: 1 },
-  { name: 'Avg session duration (s)', row: 1, col: 0, size_x: 6, size_y: 3 },
-  { name: 'Events per session', row: 1, col: 6, size_x: 6, size_y: 3 },
-  { name: 'Bounce rate %', row: 1, col: 12, size_x: 6, size_y: 3 },
-  { name: 'Exit-beacon coverage %', row: 1, col: 18, size_x: 6, size_y: 3 },
-  { name: 'Traffic sources', row: 4, col: 0, size_x: 12, size_y: 6 },
-  { name: 'Top referrer domains', row: 4, col: 12, size_x: 12, size_y: 6 },
-  { name: 'Top entry pages', row: 10, col: 0, size_x: 12, size_y: 6 },
-  { name: 'Top exit pages', row: 10, col: 12, size_x: 12, size_y: 6 },
-  { name: 'Entry to exit paths', row: 16, col: 0, size_x: 24, size_y: 6 },
+  { name: 'Avg session (min)', row: 1, col: 0, size_x: 6, size_y: 3 },
+  { name: 'Bounce rate %', row: 1, col: 6, size_x: 6, size_y: 3 },
+  { name: 'Where visitors come from', row: 1, col: 0, size_x: 12, size_y: 6 },
+  { name: 'Top referrer domains', row: 1, col: 12, size_x: 12, size_y: 6 },
 ];
 
 function vizSettingsFor(card) {

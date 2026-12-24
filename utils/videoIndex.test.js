@@ -46,6 +46,33 @@ test('video page links to related transcripts and names the creator', () => {
     expect(html).toContain('rel="prev"');
 });
 
+test('matching video titles get distinct metadata even for same-day and undated uploads', () => {
+    const uploads = [
+        { videoId: 'AAAAAAAAAAA', title: 'Stream archive', uploadDate: '2026-11-15' },
+        { videoId: 'BBBBBBBBBBB', title: 'Stream archive', uploadDate: '2026-11-14' },
+        { videoId: 'CCCCCCCCCCC', title: 'Stream archive', uploadDate: '2026-11-14' },
+        { videoId: 'DDDDDDDDDDD', title: 'STREAM  ARCHIVE' },
+        { videoId: 'EEEEEEEEEEE', title: 'Different title' },
+    ];
+    const { titleQualifiers } = buildVideoIndex(uploads);
+    expect([...titleQualifiers.values()]).toEqual([
+        '2026-11-15',
+        '2026-11-14, BBBBBBBBBBB',
+        '2026-11-14, CCCCCCCCCCC',
+        'DDDDDDDDDDD',
+    ]);
+    const pages = uploads.map((video) => renderVideoHtml({
+        ...video,
+        titleQualifier: titleQualifiers.get(video.videoId),
+        siteBaseUrl: 'https://nlquotes.com',
+        creator: 'Northernlion',
+    }));
+    for (const tag of [/<title>([^<]+)/, /<meta name="description" content="([^"]+)/]) {
+        expect(new Set(pages.map((html) => html.match(tag)[1])).size).toBe(uploads.length);
+    }
+    expect(pages[1]).toContain('<link rel="canonical" href="https://nlquotes.com/video/BBBBBBBBBBB" />');
+});
+
 // ---- archives ----
 import { archiveLinksFor, slugifyGame } from './videoIndex';
 import { renderVideoMonthHtml, renderVideoGameHtml, renderVideoGamesHtml } from './renderVideoArchiveHtml';
@@ -123,4 +150,9 @@ test('the hub links to every month archive', () => {
     for (const p of ['/videos/2024/06', '/videos/2024/05', '/videos/2013/01', '/videos/games']) {
         expect(html).toContain(`href="https://nlquotes.com${p}"`);
     }
+});
+
+test('topGames ranks games by video count', () => {
+    expect(batch.topGames.map((g) => [g.name, g.count])).toEqual([['Isaac', 4], ['Balatro', 2]]);
+    expect(batch.topGames[0].slug).toBe('isaac');
 });

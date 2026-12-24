@@ -22,7 +22,3 @@ export function normalizeTopicTerm(term) {
 export function topicPath(term) {
   return `/topic/${encodeURIComponent(normalizeTopicTerm(term))}`;
 }
-
-export function isNormalizedTopicTerm(term) {
-  return String(term ?? '') === normalizeTopicTerm(term);
-}

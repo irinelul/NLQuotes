@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { ChannelRadioButton } from './ChannelRadioButton';
 import { Filters } from './Filters';
 import Disclaimer from './Disclaimer';
@@ -70,9 +71,7 @@ const SearchPage = ({
     searchInput,
     setSearchInput,
     yearInput,
-    setYearInput,
     handleSearch,
-    handleKeyPress,
     handleResetSearch,
     handleRandomQuotes,
     handleChannelChange,
@@ -93,26 +92,27 @@ const SearchPage = ({
     quotes,
     searchTerm,
     numberFormatter,
-    strict,
     feedbackModalOpen,
     setFeedbackModalOpen,
     handleFeedbackSubmit,
-    handleLogoClick,
     handlePageChange,
+    handlePrefetchPage,
 }) => {
     const { theme, toggleTheme } = useTheme();
+    const [ready, setReady] = useState(false);
+
+    // The logo is preloaded. If it stalls, keep search usable anyway.
+    useEffect(() => {
+        if (ready) return;
+        const timeout = setTimeout(() => setReady(true), 500);
+        return () => clearTimeout(timeout);
+    }, [ready]);
     
-    // Use hard-bound tenant config (resolved at build time, no flickering)
     const searchPlaceholder = TENANT.texts?.searchPlaceholder || 'Search quotes...';
     const randomQuotesText = TENANT.texts?.randomQuotesButton || 'Random Quotes';
     const totalQuotesLabel = TENANT.texts?.totalQuotesLabel || 'Total quotes found:';
     const loadingMessage = TENANT.texts?.loadingMessage || 'Loading...';
-    const errorMessage = TENANT.texts?.errorMessage || 'Unable to connect to database.';
-    const channels = TENANT.channels || [
-        { id: 'all', name: 'All Sources' },
-        { id: 'librarian', name: 'Librarian' },
-        { id: 'northernlion', name: 'Northernlion' }
-    ];
+    const channels = TENANT.channels || [{ id: 'all', name: 'All Sources' }];
 
     // Single derived results state — exactly one region renders at a time so
     // there is never a height swap between states (the CLS root cause):
@@ -128,18 +128,22 @@ const SearchPage = ({
             : (quotes.length > 0 ? 'data' : 'empty');
 
     return (
-        <div className={styles.mainContainer}>
+        <div className={styles.mainContainer} style={ready ? undefined : { display: 'none' }}>
             <div className={styles.logoSection}>
-                <div className={styles.logoContainer} onClick={handleLogoClick}>
+                <div className={styles.logoContainer} onClick={() => { window.scrollTo(0, 0); handleResetSearch(); }}>
                     <img 
                         src={logo} 
-                        alt={`${TENANT.name || 'NLQuotes'} Logo`}
+                        alt={`${TENANT.name} Logo`}
                         width={156}
                         height={125}
                         fetchPriority="high"
+                        onLoad={() => setReady(true)}
                         onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = logoFallback;
+                            if (e.currentTarget.getAttribute('src') !== logoFallback) {
+                                e.currentTarget.src = logoFallback;
+                            } else {
+                                setReady(true);
+                            }
                         }}
                     />
                 </div>
@@ -175,7 +179,7 @@ const SearchPage = ({
                     type="text"
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
-                    onKeyDown={handleKeyPress}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !loading) handleSearch(e); }}
                     placeholder={searchPlaceholder}
                     className={styles.searchInput}
                 />
@@ -189,7 +193,7 @@ const SearchPage = ({
                 </button>
             </div>
 
-            {error && <div className={styles.errorMessage}>{error || errorMessage}</div>}
+            {error && <div className={styles.errorMessage}>{error}</div>}
 
             <div className={`${styles.radioGroup} ${styles.channelTooltip}`}>
                 {channels.map((ch) => (
@@ -204,7 +208,6 @@ const SearchPage = ({
             </div>
             
             <Filters 
-                selectedYear={yearInput}
                 handleYearChange={handleYearChange}
                 sortOrder={sort}
                 handleSortChange={handleSortChange}
@@ -212,12 +215,7 @@ const SearchPage = ({
                 handleGameChange={handleGameChange}
                 handleGameReset={handleGameReset}
                 games={games}
-                searchTerm={searchTerm}
-                page={page}
-                selectedChannel={channel}
-                strict={strict} 
                 yearInput={yearInput}
-                setYearInput={setYearInput}
                 gameFilterConfig={TENANT.gameFilter}
             />
 
@@ -258,6 +256,7 @@ const SearchPage = ({
                             page={page}
                             totalPages={totalPages}
                             handlePageChange={handlePageChange}
+                            onPrefetchPage={handlePrefetchPage}
                         />
                     ) : (
                         <PaginationPlaceholder />
@@ -277,21 +276,12 @@ const SearchPage = ({
 
                         {resultsState === 'first-load' && <ResultsSkeleton />}
 
-                        {(resultsState === 'data' || resultsState === 'refetch') && (
+                        {resultsState !== 'first-load' && (
                             <Quotes
                                 quotes={quotes}
                                 searchTerm={searchTerm}
                                 totalQuotes={totalQuotes}
                                 loading={loading}
-                            />
-                        )}
-
-                        {resultsState === 'empty' && (
-                            <Quotes
-                                quotes={quotes}
-                                searchTerm={searchTerm}
-                                totalQuotes={totalQuotes}
-                                loading={false}
                             />
                         )}
                     </div>
@@ -304,6 +294,7 @@ const SearchPage = ({
                             page={page}
                             totalPages={totalPages}
                             handlePageChange={handlePageChange}
+                            onPrefetchPage={handlePrefetchPage}
                         />
                     )}
                 </>
@@ -320,4 +311,4 @@ const SearchPage = ({
     );
 };
 
-export default SearchPage; 
+export default SearchPage;

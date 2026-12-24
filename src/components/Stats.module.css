@@ -1,118 +1,486 @@
-.statsContainer {
-  padding: 0;
-  max-width: 100%;
-  margin: 0;
-  /* The page must scroll: the embed alone is thousands of px tall. A fixed
-     100vh + overflow:hidden clips it; center children so capped-width
-     sections don't pin to the left edge. */
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  box-sizing: border-box;
-  background-color: var(--background-color);
-  overflow-x: hidden;
-}
-
-.backButton {
-  padding: 0.6rem 1.2rem;
-  background: var(--surface-color);
-  border: 2px solid var(--border-color);
-  border-radius: 8px;
-  color: var(--text-primary);
-  font-size: 1rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  margin: 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-.backButton:hover {
-  background: var(--primary-color);
-  color: #000000;
-  border-color: var(--primary-color);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(192, 192, 192, 0.3);
-}
-
-.titleSection {
-  text-align: center;
-  padding: 1rem 2rem;
-  flex-shrink: 0;
+.page {
   width: 100%;
-  background-color: var(--surface-color);
-  border-bottom: 2px solid var(--border-color);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-}
-
-.dashboardTitle {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 0 3rem;
   color: var(--text-primary);
-  font-size: 1.8rem;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  margin-bottom: 0.75rem;
-  margin-top: 0;
 }
 
-.statsSummary {
+/* Header — plain, unboxed, anchored by a single hairline */
+.header {
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 1.5rem;
-  color: var(--text-secondary);
-  font-size: 1rem;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
   flex-wrap: wrap;
 }
 
-.statsSummary p {
-  margin: 0;
-  padding: 0.4rem 0.8rem;
-  background: var(--background-color);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  text-decoration: none;
   color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 0.95rem;
+  align-self: center;
 }
 
-.dashboardContainer {
-  flex: 1;
+.brandLink:hover {
+  color: var(--text-primary);
+}
+
+.brandLogo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+}
+
+.brandName {
+  line-height: 1;
+}
+
+.crumbSep {
+  color: var(--border-color);
+  font-size: 1.1rem;
+  user-select: none;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.dateRange {
+  margin-left: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  opacity: 0.68;
+  font-variant-numeric: tabular-nums;
+}
+
+.backLink {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.backLink:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.statusText {
+  margin: 2rem 0;
+  color: var(--text-secondary);
+  opacity: 0.75;
+  font-size: 0.95rem;
+}
+
+.errorText {
+  margin: 1.5rem 0;
+  color: var(--accent-color);
+  font-size: 0.95rem;
+}
+
+/* Totals ledger — pure typography, hairline-divided */
+.totalsBand {
+  padding: 1.75rem 0 1.4rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.totalsRow {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.totalItem {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.15rem;
+  padding: 0 1.5rem;
+  border-left: 1px solid var(--border-color);
+}
+
+.totalItem:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+
+.totalItem dt {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+.totalItem dd {
+  margin: 0;
+  font-size: clamp(1.9rem, 3.2vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.channelLine {
+  margin: 1.15rem 0 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  opacity: 0.82;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.channelLine strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.dot {
+  opacity: 0.45;
+  margin: 0 0.25rem;
+}
+
+.inlineFootnote {
+  font-size: 0.82rem;
+  opacity: 0.65;
+  font-style: italic;
+}
+
+/* Horizontal editorial bands: narrow label left, content right */
+.band {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 1.25rem 2rem;
+  padding: 1.45rem 0;
+  border-bottom: 1px solid var(--border-color);
+  align-items: start;
+}
+
+.bandLabelCol {
   display: flex;
   flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.15rem;
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.bandHint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+
+/* Duration equivalents — flat 4-column typographic strip */
+.equivGrid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+}
+
+.equivItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.equivValue {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.equivLabel {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+
+.equivDetail {
+  font-size: 0.78rem;
+  opacity: 0.62;
+}
+
+/* Yap-o-Meter — single shared range spectrum */
+.yapContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.spectrum {
   position: relative;
-  min-height: 0;
+  height: 18px;
+  display: flex;
+  align-items: center;
 }
 
-.dashboardContainerLoading {
-  min-height: 0;
-}
-
-.loadingOverlay {
+.spectrumTrack {
   position: absolute;
-  top: 0;
   left: 0;
   right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
+  height: 2px;
+  background: var(--border-color);
+}
+
+.spectrumSpan {
+  position: absolute;
+  height: 3px;
+  background: var(--text-secondary);
+  opacity: 0.55;
+}
+
+.tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+
+.tickLow {
+  width: 9px;
+  height: 9px;
+  background: var(--background-color);
+  border: 2px solid var(--text-secondary);
+}
+
+.tickMed {
+  width: 2px;
+  height: 12px;
+  border-radius: 0;
+  background: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.tickHigh {
+  width: 10px;
+  height: 10px;
+  background: var(--accent-color);
+}
+
+.spectrumLabels {
+  position: relative;
+  height: 1.25rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.spectrumLabel {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.spectrumLabelEnd {
+  position: absolute;
+  top: 0;
+  right: 0;
+  white-space: nowrap;
+}
+
+.medianLabel {
+  opacity: 0.68;
+}
+
+.yapPair {
+  margin-top: 0.65rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem 2.5rem;
+}
+
+.yapEntry {
   display: flex;
-  justify-content: center;
-  align-items: center;
-  color: white;
-  font-size: 1.2rem;
-  z-index: 1000;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.yapEntryHead {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.yapRole {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.yapStat {
+  color: var(--text-secondary);
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.yapStatHigh {
+  color: var(--accent-color);
+  opacity: 0.95;
+  font-weight: 600;
+}
+
+.videoLink {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--border-color);
+  text-underline-offset: 3px;
+  font-size: 0.94rem;
+  font-weight: 500;
+  line-height: 1.35;
+  width: fit-content;
+}
+
+.videoLink:hover {
+  text-decoration-color: var(--text-primary);
+}
+
+.videoMeta {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Last 30 days — plain two-column layout */
+.communityPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem 2.5rem;
+  align-items: start;
+}
+
+.communityCol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.subHeading {
+  margin: 0 0 0.1rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.missList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.missRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.28rem 0;
+  border-bottom: 1px dotted var(--border-color);
+  font-size: 0.9rem;
+}
+
+.missRow:last-child {
+  border-bottom: none;
+}
+
+.missLink {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.missLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.missCount {
+  color: var(--text-secondary);
+  opacity: 0.68;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Metabase public dashboard embed */
+.dashboardSection {
+  margin-top: 2rem;
+}
+
+.dashboardHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.sectionNote {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  opacity: 0.62;
+}
+
+.metabaseFrame {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0f1b24;
 }
 
 .dashboardContainerIframe {
   width: 100%;
-  flex: 1;
+  /* IMPORTANT: flex: none (not flex: 1). In a column flex container with no
+     explicit height, flex: 1 sets flex-basis: 0%, which overrides the inline
+     height applied by iframe-resizer and traps the dashboard at min-height. */
+  flex: none;
   border: none;
   display: block;
   opacity: 0;
-  transition: opacity 0.3s ease;
-  /* Grow-only floor: this is the selector actually applied to the iframe
-     (Stats.jsx). The postMessage resize sets an inline height on top of this;
-     a min-height floor means that resize can only GROW the frame, never
-     shrink-then-grow (which would be continuous CLS). No height transition is
-     added (that too would shift). The opacity fade above is fine. */
+  transition: opacity 0.25s ease;
   min-height: max(calc(100vh - 140px), 480px);
 }
 
@@ -120,123 +488,39 @@
   opacity: 1;
 }
 
-/* Metabase public dashboard embed: tall grid, so give it a real height
-   instead of splitting flex space with the other dashboard iframe. */
-.metabaseSection {
-  /* Wider than the in-house cards: the embedded grid needs the room.
-     margin auto + align-items center on the parent keep it centered at
-     every width; side padding keeps it off the edges on small screens. */
-  max-width: 1280px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 0 1rem 1rem;
-  box-sizing: border-box;
-}
-
-.msTitle {
-  color: var(--text-primary);
-  font-size: 1.4rem;
-  font-weight: 600;
-  margin: 1.5rem 0 0.25rem;
-}
-
-.msSubtitle {
-  color: var(--text-secondary);
-  font-size: 0.95rem;
-  margin: 0 0 1rem;
-}
-
-.metabaseContainer {
-  flex: none;
-  width: 100%;
-  min-width: 0;
-  margin-bottom: 1rem;
-}
-
-.errorMessage {
-  background: rgba(211, 47, 47, 0.1);
-  border: 2px solid rgba(211, 47, 47, 0.3);
-  border-radius: 12px;
-  padding: 1.5rem;
-  margin: 2rem;
-  max-width: 600px;
-}
-
-.errorMessage p {
-  color: #d32f2f;
-  margin-bottom: 1rem;
-  font-weight: 500;
-}
-
-/* Mobile styles */
-@media (max-width: 768px) {
-  .metabaseSection {
-    padding: 0 0 1rem;
-  }
-
-  .titleSection {
-    padding: 0.75rem 1rem;
-  }
-
-  .dashboardTitle {
-    font-size: 1.3rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .statsSummary {
-    flex-direction: column;
-    gap: 0.5rem;
-    font-size: 0.9rem;
-  }
-
-  .backButton {
-    font-size: 0.9rem;
-    padding: 0.4rem 0.8rem;
-    width: 100%;
-    text-align: center;
-  }
-}
-
-/* Light mode styles */
-:global([data-theme="light"]) .statsContainer {
-  background: #F5F5F5;
-}
-
-:global([data-theme="light"]) .titleSection {
-  background: var(--surface-color);
-  border-bottom: 2px solid var(--border-color);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-}
-
+:global([data-theme="light"]) .metabaseFrame,
 :global([data-theme="light"]) .dashboardContainerIframe {
-  background: #F5F5F5;
+  background: #ffffff;
 }
 
-:global([data-theme="light"]) .backButton {
-  background: var(--surface-color);
-  border: 2px solid var(--border-color);
-  color: var(--text-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+/* Tablet */
+@media (max-width: 900px) {
+  .band {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .totalsRow,
+  .equivGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 1rem;
+  }
+
+  .totalItem {
+    padding: 0;
+    border-left: none;
+  }
 }
 
-:global([data-theme="light"]) .backButton:hover {
-  background: var(--primary-color);
-  color: #000000;
-  border-color: var(--primary-color);
-  box-shadow: 0 4px 12px rgba(106, 106, 106, 0.2);
-}
+/* Mobile */
+@media (max-width: 600px) {
+  .dateRange {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
 
-:global([data-theme="light"]) .loadingOverlay {
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--text-primary);
-}
-
-:global([data-theme="light"]) .errorMessage {
-  background: rgba(211, 47, 47, 0.08);
-  border: 2px solid rgba(211, 47, 47, 0.25);
-}
-
-:global([data-theme="light"]) .errorMessage p {
-  color: #c62828;
-  font-weight: 600;
+  .yapPair,
+  .communityPair {
+    grid-template-columns: 1fr;
+  }
 }

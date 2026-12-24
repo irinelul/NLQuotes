@@ -10,7 +10,6 @@ export const Filters = ({
     handleGameReset,
     games,
     yearInput,
-    setYearInput,
     gameFilterConfig,
 }) => {
     // Show game filter unless explicitly disabled
@@ -40,10 +39,7 @@ export const Filters = ({
                     <input
                         type="text"
                         value={yearInput}
-                        onChange={e => {
-                            setYearInput(e.target.value);
-                            handleYearChange(e);
-                        }}
+                        onChange={handleYearChange}
                         placeholder="Year (YYYY)"
                         maxLength="4"
                         className={styles.yearInput}

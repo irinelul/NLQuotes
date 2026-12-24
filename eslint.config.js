@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default [
-  { ignores: ['dist'] },
+  { ignores: ['dist', '.claude/**', '.pi/**', '.pi-subagents/**'] },
   {
     files: ['**/*.{js,jsx}'],
     languageOptions: {
@@ -44,14 +44,7 @@ export default [
         'warn',
         { allowConstantExport: true },
       ],
-      // Downgraded from the error it became in eslint-plugin-react-hooks 7.1.1
-      // (July 2026 dependency upgrade). It flags seven long-standing spots
-      // where an effect sets state synchronously — URL-param mirroring in
-      // App.jsx, the imperative YouTube player teardown, tenant loading. They
-      // are cascading-render smells worth unpicking, but each needs a real
-      // state-flow change, so they are visible as warnings rather than
-      // silenced or hastily "fixed". Not a blanket exemption: raise it back to
-      // error once those are addressed.
+      // Keep existing effect warnings visible while allowing incremental fixes.
       'react-hooks/set-state-in-effect': 'warn',
     },
   },

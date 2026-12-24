@@ -1,21 +1,17 @@
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
+import { escapeHtml, resolveSite, renderSiteHeader } from './tenantPage.js';
 
 function stripSimpleTags(str) {
   return String(str).replace(/<[^>]*>/g, '');
 }
 
-export function renderTopicHtml({ term, totalQuotes, videoGroups, siteBaseUrl }) {
+export function renderTopicHtml({ term, totalQuotes, videoGroups, ...options }) {
+  const site = resolveSite(options);
+  const { siteBaseUrl, siteName, creator, favicon, ogImage } = site;
+  const safeSiteName = escapeHtml(siteName);
   const safeTerm = escapeHtml(term);
   const canonical = `${siteBaseUrl}/topic/${encodeURIComponent(term)}`;
   const interactiveUrl = `${siteBaseUrl}/?q=${encodeURIComponent(term)}`;
-  const description = `${totalQuotes || 0} Northernlion quotes featuring "${term}". Browse by video and jump straight to timestamps.`;
+  const description = `${totalQuotes || 0} ${creator} quotes featuring "${term}". Browse by video and jump straight to timestamps.`;
 
   const groupsHtml = videoGroups.length
     ? videoGroups.map((g) => {
@@ -44,7 +40,7 @@ export function renderTopicHtml({ term, totalQuotes, videoGroups, siteBaseUrl })
                   ? `<a class="ts-btn" href="${ytDeepLink}" target="_blank" rel="noopener noreferrer" title="Watch at this timestamp on YouTube">${ts}</a>`
                   : `<span class="ts-btn ts-static">${ts}</span>`}
                 <span class="qt">${text}</span>
-                <a class="search-btn" href="${spaDeepLink}" title="Search NLQuotes for this term">Search ↗</a>
+                <a class="search-btn" href="${spaDeepLink}" title="Search ${safeSiteName} for this term">Search ↗</a>
               </li>`;
           })
           .join('');
@@ -70,20 +66,21 @@ export function renderTopicHtml({ term, totalQuotes, videoGroups, siteBaseUrl })
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="${escapeHtml(favicon)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" />
   <link rel="canonical" href="${canonical}" />
-  <title>Quotes about &quot;${safeTerm}&quot; — NLQuotes</title>
+  <title>Quotes about &quot;${safeTerm}&quot; — ${safeSiteName}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="${canonical}" />
-  <meta property="og:title" content="Quotes about &quot;${safeTerm}&quot; — NLQuotes" />
+  <meta property="og:title" content="Quotes about &quot;${safeTerm}&quot; — ${safeSiteName}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
-  <meta property="og:image" content="${siteBaseUrl}/nlquotes/NLogo.png" />
+  <meta property="og:image" content="${escapeHtml(ogImage)}" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Quotes about &quot;${safeTerm}&quot; — NLQuotes" />
+  <meta name="twitter:title" content="Quotes about &quot;${safeTerm}&quot; — ${safeSiteName}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
-  <meta name="twitter:image" content="${siteBaseUrl}/nlquotes/NLogo.png" />
+  <meta name="twitter:image" content="${escapeHtml(ogImage)}" />
   <style>
     *, *::before, *::after { box-sizing: border-box; }
 
@@ -264,19 +261,13 @@ export function renderTopicHtml({ term, totalQuotes, videoGroups, siteBaseUrl })
 </head>
 <body>
 
-  <header class="site-header">
-    <a href="${siteBaseUrl}/">
-      <img src="${siteBaseUrl}/nlquotes/nlquotes.svg" alt="NLQuotes" class="site-logo" width="28" height="32"
-           onerror="this.src='${siteBaseUrl}/nlquotes/NLogo.png'" />
-    </a>
-    <a href="${siteBaseUrl}/" class="site-name">NLQuotes</a>
-  </header>
+  ${renderSiteHeader(site)}
 
   <main class="page">
 
     <div class="hero">
       <h1>Quotes about &ldquo;${safeTerm}&rdquo;</h1>
-      <p class="hero-sub">Search the full Northernlion archive below, or browse the quotes on this page.</p>
+      <p class="hero-sub">Search the full ${escapeHtml(creator)} archive below, or browse the quotes on this page.</p>
       <form class="search-form" action="${siteBaseUrl}/" method="get">
         <input class="search-input" type="text" name="q" value="${safeTerm}"
                placeholder="Search quotes…" autocomplete="off" />
@@ -292,7 +283,7 @@ export function renderTopicHtml({ term, totalQuotes, videoGroups, siteBaseUrl })
     ${groupsHtml}
 
     <footer class="site-footer">
-      <a href="${siteBaseUrl}/">← Back to NLQuotes</a>
+      <a href="${siteBaseUrl}/">← Back to ${safeSiteName}</a>
       <a href="${interactiveUrl}">Interactive search for &ldquo;${safeTerm}&rdquo;</a>
     </footer>
 

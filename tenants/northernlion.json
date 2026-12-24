@@ -2,14 +2,13 @@
   "id": "northernlion",
   "name": "Northernlion",
   "displayName": "NLQuotes",
-  "hostnames": ["nlquotes.com", "www.nlquotes.com", "api.nlquotes.com", "localhost"],
+  "hostnames": ["nlquotes.com", "www.nlquotes.com", "api.nlquotes.com"],
   "port": 3002,
   "branding": {
     "logo": "/nlquotes/nlquotes.svg",
     "logoFallback": "/nlquotes/NLogo.png",
     "favicon": "/nlquotes/nlquotes.svg",
-    "primaryColor": "#4CAF50",
-    "theme": "northernlion"
+    "primaryColor": "#4CAF50"
   },
   
   "metadata": {
@@ -27,8 +26,7 @@
     "disclaimer": "This site is not affiliated with Northernlion. All quotes are from publicly available videos.",
     "totalQuotesLabel": "Total quotes found:",
     "noResultsMessage": "No quotes found. Try a different search term.",
-    "loadingMessage": "Loading...",
-    "errorMessage": "Unable to connect to database."
+    "loadingMessage": "Loading..."
   },
   
   "channels": [
