@@ -1,4 +1,5 @@
 import { SearchableDropdown } from "../SearchableDropdown";
+import { UI } from '../../config/uiTexts';
 import styles from './Filters.module.css';
 
 export const Filters = ({
@@ -40,7 +41,7 @@ export const Filters = ({
                         type="text"
                         value={yearInput}
                         onChange={handleYearChange}
-                        placeholder="Year (YYYY)"
+                        placeholder={UI.yearPlaceholder}
                         maxLength="4"
                         className={styles.yearInput}
                     />
@@ -51,9 +52,9 @@ export const Filters = ({
                         onChange={handleSortChange}
                         className={styles.sortSelect}
                     >
-                        <option value="default">Default Order</option>
-                        <option value="newest">Newest First</option>
-                        <option value="oldest">Oldest First</option>
+                        <option value="default">{UI.sortDefault}</option>
+                        <option value="newest">{UI.sortNewest}</option>
+                        <option value="oldest">{UI.sortOldest}</option>
                     </select>
                 </div>
             </div>

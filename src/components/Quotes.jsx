@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import React, { useState, useEffect } from 'react';
 import { TENANT } from '../config/tenant';
+import { UI } from '../config/uiTexts';
 import { pauseOtherPlayers, prefetchYouTubeApi } from '../services/youtubeApiLoader';
 import { HighlightedQuoteText } from './HighlightedQuoteText';
 import { YouTubePlayer } from './YoutubePlayer';
@@ -26,7 +27,7 @@ const VideoPageLink = ({ videoId, title }) => {
         <a
             href={`/video/${videoId}`}
             className={styles.videoPageLink}
-            title="Full transcript of this video"
+            title={UI.videoPageTitle}
             onClick={() => track('video_page_open', { video_id: videoId })}
         >
             {text}
@@ -236,8 +237,8 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
       <table className={styles.quotesTable}>
           <thead>
               <tr>
-                  <th>Video</th>
-                  <th>Quotes with Timestamps</th>
+                  <th>{UI.colVideo}</th>
+                  <th>{UI.colQuotes}</th>
               </tr>
           </thead>
           <tbody>
@@ -304,7 +305,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                                   }).catch(() => {});
                                               }}
                                               className={styles.actionButton}
-                                              title="Copy quote to clipboard" aria-label="Copy quote to clipboard"
+                                              title={UI.copyQuote} aria-label={UI.copyQuote}
                                           >
                                               📋
                                           </button>
@@ -312,7 +313,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                           <button
                                               onClick={(e) => copyMomentLink(e, quoteGroup.video_id, quote)}
                                               className={styles.actionButton}
-                                              title="Copy a link to this moment" aria-label="Copy a link to this moment"
+                                              title={UI.copyMomentLink} aria-label={UI.copyMomentLink}
                                           >
                                               🔗
                                           </button>
@@ -323,7 +324,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                                   window.open(`https://www.youtube.com/watch?v=${quoteGroup.video_id}&t=${Math.floor(backdateTimestamp(quote.timestamp_start))}`, '_blank');
                                               }}
                                               className={styles.actionButton}
-                                              title="Open quote in YouTube" aria-label="Open quote in YouTube"
+                                              title={UI.openYoutube} aria-label={UI.openYoutube}
                                           >
                                               ↗
                                           </button>
@@ -334,15 +335,11 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                                   const videoUrl = `https://youtu.be/${quoteGroup.video_id}?t=${Math.floor(backdateTimestamp(quote.timestamp_start))}`;
                                                   const pageUrl = window.location.href;
                                                   const cleanSearchTerm = (searchTerm || '').replace(/"/g, '').trim();
-                                                  const tweetText = !cleanSearchTerm
-                                                      ? `Check out this quote: ${videoUrl}\n\nFound on: ${pageUrl}`
-                                                      : totalQuotes === 1
-                                                          ? `The only quote mentioning "${cleanSearchTerm}": ${videoUrl}\n\nFound on: ${pageUrl}`
-                                                          : `Just one of ${totalQuotes} quotes mentioning "${cleanSearchTerm}": ${videoUrl}\n\nSee them all here! ${pageUrl}`;
+                                                  const tweetText = UI.tweetText(cleanSearchTerm, totalQuotes, videoUrl, pageUrl);
                                                   window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`, '_blank');
                                               }}
                                               className={styles.actionButton}
-                                              title="Share quote on X" aria-label="Share quote on X"
+                                              title={UI.shareX} aria-label={UI.shareX}
                                           >
                                               𝕏
                                           </button>
@@ -358,7 +355,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                               )}
                                               disabled={flagging[`${quoteGroup.video_id}-${quote.timestamp_start}`]}
                                               className={`${styles.actionButton} ${styles.flagButton}`}
-                                              title="Flag quote as invalid" aria-label="Flag quote as invalid"
+                                              title={UI.flagQuote} aria-label={UI.flagQuote}
                                           >
                                               {flagging[`${quoteGroup.video_id}-${quote.timestamp_start}`] ? '⏳' : '🚩'}
                                           </button>
@@ -372,7 +369,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                           onClick={() => revealMoreQuotes(quoteGroup.video_id, allQuotes.length)}
                                           className={styles.quoteItemButton}
                                       >
-                                          Show more quotes ({remaining} remaining)
+                                          {UI.showMoreQuotes(remaining)}
                                       </button>
                                   </div>
                               )}
@@ -454,7 +451,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                           }).catch(() => {});
                                       }}
                                       className={styles.mobileActionButton}
-                                      title="Copy quote to clipboard" aria-label="Copy quote to clipboard"
+                                      title={UI.copyQuote} aria-label={UI.copyQuote}
                                   >
                                       📋
                                   </button>
@@ -462,7 +459,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                   <button
                                       onClick={(e) => copyMomentLink(e, quoteGroup.video_id, quote)}
                                       className={styles.mobileActionButton}
-                                      title="Copy a link to this moment" aria-label="Copy a link to this moment"
+                                      title={UI.copyMomentLink} aria-label={UI.copyMomentLink}
                                   >
                                       🔗
                                   </button>
@@ -473,7 +470,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                           window.open(`https://www.youtube.com/watch?v=${quoteGroup.video_id}&t=${Math.floor(backdateTimestamp(quote.timestamp_start))}`, '_blank');
                                       }}
                                       className={styles.mobileActionButton}
-                                      title="Open quote in YouTube" aria-label="Open quote in YouTube"
+                                      title={UI.openYoutube} aria-label={UI.openYoutube}
                                   >
                                       ↗
                                   </button>
@@ -484,15 +481,11 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                           const videoUrl = `https://youtu.be/${quoteGroup.video_id}?t=${Math.floor(backdateTimestamp(quote.timestamp_start))}`;
                                           const pageUrl = window.location.href;
                                           const cleanSearchTerm = (searchTerm || '').replace(/"/g, '').trim();
-                                          const tweetText = !cleanSearchTerm
-                                              ? `Check out this quote: ${videoUrl}\n\nFound on: ${pageUrl}`
-                                              : totalQuotes === 1
-                                                  ? `The only quote mentioning "${cleanSearchTerm}": ${videoUrl}\n\nFound on: ${pageUrl}`
-                                                  : `Just one of ${totalQuotes} quotes mentioning "${cleanSearchTerm}": ${videoUrl}\n\nSee them all here! ${pageUrl}`;
+                                          const tweetText = UI.tweetText(cleanSearchTerm, totalQuotes, videoUrl, pageUrl);
                                           window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`, '_blank');
                                       }}
                                       className={styles.mobileActionButton}
-                                      title="Share quote on X" aria-label="Share quote on X"
+                                      title={UI.shareX} aria-label={UI.shareX}
                                   >
                                       𝕏
                                   </button>
@@ -508,7 +501,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                       )}
                                       disabled={flagging[`${quoteGroup.video_id}-${quote.timestamp_start}`]}
                                       className={`${styles.mobileActionButton} ${styles.flagButton}`}
-                                      title="Flag quote as invalid" aria-label="Flag quote as invalid"
+                                      title={UI.flagQuote} aria-label={UI.flagQuote}
                                   >
                                       {flagging[`${quoteGroup.video_id}-${quote.timestamp_start}`] ? '⏳' : '🚩'}
                                   </button>
@@ -522,7 +515,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                                   onClick={() => revealMoreQuotes(quoteGroup.video_id, allQuotes.length)}
                                   className={styles.mobileQuoteButton}
                               >
-                                  Show more quotes ({remaining} remaining)
+                                  {UI.showMoreQuotes(remaining)}
                               </button>
                           </div>
                       )}

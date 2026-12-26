@@ -83,8 +83,8 @@ export function validateTenantAssets(publicDir) {
 
 // Only this allowlist crosses the server/browser boundary.
 export function publicTenant(tenant) {
-  const { id, name, displayName, hostnames, branding, metadata, texts, channels, metabase, gameFilter } = tenant;
-  return { id, name, displayName, hostnames, branding, metadata, texts, channels, metabase, gameFilter };
+  const { id, name, displayName, locale, features, hostnames, branding, metadata, texts, channels, metabase, gameFilter } = tenant;
+  return { id, name, displayName, locale, features, hostnames, branding, metadata, texts, channels, metabase, gameFilter };
 }
 
 // Optionally rewrite database name to *_v2 when USE_V2_DB=true

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { UI } from '../../config/uiTexts';
 import styles from './Modals.module.css';
 
 export const FeedbackModal = ({ isOpen, onClose, onSubmit }) => {
@@ -48,46 +49,46 @@ export const FeedbackModal = ({ isOpen, onClose, onSubmit }) => {
             className={styles.modalOverlay}
             role="dialog"
             aria-modal="true"
-            aria-label="Send Feedback"
+            aria-label={UI.feedbackTitle}
             onClick={(e) => {
                 if (e.target === e.currentTarget) handleClose();
             }}
         >
             <div className={styles.modalContent}>
-                <h3>Send Feedback</h3>
+                <h3>{UI.feedbackTitle}</h3>
                 <p>
-                    Share your thoughts about the website or suggest improvements:
+                    {UI.feedbackPrompt}
                 </p>
                 <form onSubmit={handleSubmit}>
                     <textarea
                         value={feedback}
                         onChange={(e) => setFeedback(e.target.value)}
-                        placeholder="Enter your feedback here..."
+                        placeholder={UI.feedbackPlaceholder}
                         required
                     />
                     <input
                         type="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email (optional)"
+                        placeholder={UI.feedbackEmailPlaceholder}
                         className={styles.emailInput}
                     />
                     <div className={styles.modalButtons}>
                         {status === 'success' && (
                             <span className={`${styles.statusMessage} ${styles.statusSuccess}`}>
-                                Feedback received, thank you!
+                                {UI.feedbackSuccess}
                             </span>
                         )}
                         {status === 'error' && (
                             <span className={`${styles.statusMessage} ${styles.statusError}`}>
-                                {errorMsg || 'Something went wrong — please try again.'}
+                                {errorMsg || UI.feedbackError}
                             </span>
                         )}
                         <button type="button" onClick={handleClose}>
-                            Cancel
+                            {UI.cancel}
                         </button>
                         <button type="submit" disabled={status === 'sending' || status === 'success'}>
-                            {status === 'sending' ? 'Sending…' : 'Submit'}
+                            {status === 'sending' ? UI.sending : UI.submit}
                         </button>
                     </div>
                 </form>

@@ -8,6 +8,7 @@ import { Footer } from './Footer';
 import { FeedbackModal } from './Modals/FeedbackModal';
 import { useTheme } from '../hooks/useTheme';
 import { TENANT, logo, logoFallback } from '../config/tenant';
+import { UI } from '../config/uiTexts';
 import { track } from '../services/analytics';
 import styles from './SearchPage.module.css';
 // Reused so the loading skeleton is byte-for-byte the same height as real
@@ -29,8 +30,8 @@ const ResultsSkeleton = () => (
     <table className={quotesStyles.quotesTable} aria-hidden="true">
         <thead>
             <tr>
-                <th>Video</th>
-                <th>Quotes with Timestamps</th>
+                <th>{UI.colVideo}</th>
+                <th>{UI.colQuotes}</th>
             </tr>
         </thead>
         <tbody>
@@ -151,9 +152,9 @@ const SearchPage = ({
                     <button
                         onClick={toggleTheme}
                         className={`${styles.logoNavButton} ${styles.themeToggleButton}`}
-                        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                        title={theme === 'dark' ? UI.switchToLight : UI.switchToDark}
                     >
-                        {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
+                        {theme === 'dark' ? UI.lightMode : UI.darkMode}
                     </button>
                 </div>
             </div>
@@ -184,12 +185,12 @@ const SearchPage = ({
                     className={styles.searchInput}
                 />
                 <button onClick={handleSearch}>
-                    Search
+                    {UI.searchButton}
                 </button>
                 <button
                     onClick={handleResetSearch}
                 >
-                    Reset Search
+                    {UI.resetButton}
                 </button>
             </div>
 

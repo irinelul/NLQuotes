@@ -2,6 +2,11 @@
   "id": "cevamarunt",
   "name": "Ceva Mărunt",
   "displayName": "Ceva Mărunt Quotes",
+  "locale": "ro",
+  "features": {
+    "showGithub": false,
+    "showChangelog": false
+  },
   "hostnames": ["cevamarunt.giproject.org", "www.cevamarunt.giproject.org"],
   "port": 3004,
   "branding": {

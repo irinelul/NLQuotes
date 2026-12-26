@@ -1,9 +1,72 @@
 import styles from './Disclaimer.module.css';
 import { IS_NORTHERNLION, TENANT } from '../../config/tenant';
+import { UI } from '../../config/uiTexts';
 
 /* eslint-disable react/no-unescaped-entities */
 
 const Disclaimer = () => {
+  if (UI.isRo) {
+    return (
+      <div className={styles.container}>
+        <div className={styles.title}>
+          <span>💡</span> Sfaturi de căutare
+        </div>
+        <div className={styles.content}>
+          <p>
+            Site-ul folosește transcriere automată cu AI pentru a indexa clipurile. Căutarea funcționează și cu și fără diacritice (ex. <strong>stiu</strong> găsește <strong>știu</strong>), iar un click pe orice replică pornește clipul direct la secunda respectivă.
+          </p>
+
+          {TENANT.texts?.disclaimer && <p>{TENANT.texts.disclaimer}</p>}
+
+          <div className={styles.tips}>
+            <div className={styles.tip}>
+              <span>⚡</span>
+              <div>
+                <strong>Căutare flexibilă vs. frază exactă</strong>
+                <div className={styles.examples}>
+                  <div className={styles.example}>
+                    <p className={styles.exampleTitle}>Căutare flexibilă (implicit):</p>
+                    <p>Scrie cuvintele cheie și găsește replicile care le conțin în orice ordine:</p>
+                    <div className={styles.exampleDescription}>
+                      <p>🔍 balon meteorologic → găsește orice replică cu ambele cuvinte</p>
+                      <p>🔍 sorin toma → găsește momentele unde apar ambele nume</p>
+                    </div>
+                  </div>
+                  <div className={styles.example}>
+                    <p className={styles.exampleTitle}>Frază exactă (între ghilimele):</p>
+                    <p>Pune ghilimele când știi formularea exactă:</p>
+                    <div className={styles.exampleDescription}>
+                      <p>🔍 "nu se poate" → găsește strict expresia exactă</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className={styles.tip}>
+              <span>📝</span>
+              <div>
+                <div className={styles.tipTitle}>
+                  <strong>Folosește expresii mai scurte</strong>
+                  <span>Dacă nu apare nimic, caută mai puține cuvinte odată</span>
+                </div>
+                <p>Nu trebuie să știi replica cuvânt cu cuvânt. Caută 2-3 cuvinte cheie pe care ți le amintești cel mai bine din glumă.</p>
+              </div>
+            </div>
+
+            <div className={styles.tip}>
+              <span>🚩</span>
+              <div>
+                <strong>Ai găsit o transcriere greșită?</strong>
+                <p>Poți folosi butonul 🚩 din dreptul oricărei replici ca să ne semnalezi greșelile.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const isNorthernlion = IS_NORTHERNLION;
   
   // Tenant-aware examples
@@ -117,4 +180,4 @@ const Disclaimer = () => {
   );
 };
 
-export default Disclaimer; 
+export default Disclaimer;

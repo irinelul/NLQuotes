@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { UI } from '../../config/uiTexts';
 import styles from './Modals.module.css';
 
 export const FlagModal = ({ isOpen, onClose, onSubmit }) => {
@@ -46,39 +47,39 @@ export const FlagModal = ({ isOpen, onClose, onSubmit }) => {
             className={styles.modalOverlay}
             role="dialog"
             aria-modal="true"
-            aria-label="Flag Quote"
+            aria-label={UI.flagTitle}
             onClick={(e) => {
                 if (e.target === e.currentTarget) handleClose();
             }}
         >
             <div className={styles.modalContent}>
-                <h3>Flag Quote</h3>
+                <h3>{UI.flagTitle}</h3>
                 <p>
-                    Please provide a reason for flagging this quote:
+                    {UI.flagPrompt}
                 </p>
                 <form onSubmit={handleSubmit}>
                     <textarea
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
-                        placeholder="Enter your reason here..."
+                        placeholder={UI.flagPlaceholder}
                         required
                     />
                     <div className={styles.modalButtons}>
                         {status === 'success' && (
                             <span className={`${styles.statusMessage} ${styles.statusSuccess}`}>
-                                Report received, thank you!
+                                {UI.flagSuccess}
                             </span>
                         )}
                         {status === 'error' && (
                             <span className={`${styles.statusMessage} ${styles.statusError}`}>
-                                {errorMsg || 'Something went wrong — please try again.'}
+                                {errorMsg || UI.flagError}
                             </span>
                         )}
                         <button type="button" onClick={handleClose}>
-                            Cancel
+                            {UI.cancel}
                         </button>
                         <button type="submit" disabled={status === 'sending' || status === 'success'}>
-                            {status === 'sending' ? 'Sending…' : 'Submit'}
+                            {status === 'sending' ? UI.sending : UI.submit}
                         </button>
                     </div>
                 </form>

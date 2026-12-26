@@ -1,3 +1,4 @@
+import { UI } from '../../config/uiTexts';
 import styles from './PaginationButtons.module.css';
 
 export const PaginationButtons = ({ page, totalPages, handlePageChange, onPrefetchPage }) => (
@@ -8,10 +9,10 @@ export const PaginationButtons = ({ page, totalPages, handlePageChange, onPrefet
             onFocus={() => page > 1 && onPrefetchPage?.(page - 1)}
             disabled={page === 1}
         >
-            Previous
+            {UI.previous}
         </button>
         <span className={styles.info}>
-            Page {page} of {totalPages || 1}
+            {UI.pageOf(page, totalPages)}
         </span>
         <button
             onClick={() => handlePageChange(page + 1)}
@@ -19,7 +20,7 @@ export const PaginationButtons = ({ page, totalPages, handlePageChange, onPrefet
             onFocus={() => page < totalPages && onPrefetchPage?.(page + 1)}
             disabled={page >= totalPages || totalPages === 0}
         >
-            Next
+            {UI.next}
         </button>
     </div>
-)
+);
