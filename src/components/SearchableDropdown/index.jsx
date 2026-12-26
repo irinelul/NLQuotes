@@ -20,8 +20,11 @@ export const SearchableDropdown = ({ options = [], value, onChange, placeholder 
     // Ensure options is always an array
     const safeOptions = Array.isArray(options) ? options : [];
 
+    const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const foldedTerm = fold(searchTerm);
+
     const filteredOptions = safeOptions.filter(option =>
-        option && typeof option === 'string' && option.toLowerCase().includes(searchTerm.toLowerCase())
+        option && typeof option === 'string' && fold(option).includes(foldedTerm)
     );
 
     return (

@@ -43,9 +43,10 @@
     "description": "PostgreSQL database for Ceva Marunt quotes"
   },
   "gameFilter": {
-    "enabled": false,
+    "enabled": true,
     "label": "Serie",
-    "tooltipText": "Filtrează după serie.",
-    "resetTooltipText": "Resetează filtrul"
+    "placeholder": "Alege o serie",
+    "tooltipText": "Filtrează după serie (scrie pentru a căuta).",
+    "resetTooltipText": "Resetează filtrul de serie"
   }
 }

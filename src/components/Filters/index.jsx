@@ -18,7 +18,7 @@ export const Filters = ({
     const enabledValue = gameFilterConfig?.enabled;
     const isGameFilterEnabled = enabledValue !== false; // Only hide if explicitly false
     const gameFilterLabel = gameFilterConfig?.label || 'game';
-    const placeholderText = `Select a ${gameFilterLabel}`;
+    const placeholderText = gameFilterConfig?.placeholder || UI.selectGame(gameFilterLabel);
     
     // Get tooltip texts from config with defaults
     const tooltipText = gameFilterConfig?.tooltipText || `Filter by ${gameFilterLabel} (type to search).`;
