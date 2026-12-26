@@ -269,11 +269,13 @@ const quoteModel = {
     // match adjacent phrases (`'word1' <-> 'word2'`) rather than boolean AND.
     const usePhraseQuery = Boolean(exactPhrase && !trimmedTerm.includes('"'));
     const tsQueryFn = usePhraseQuery ? 'phraseto_tsquery' : 'websearch_to_tsquery';
+    const rawFtsCfg = (tenant?.database?.ftsConfig || 'simple').trim();
+    const ftsConfig = /^[a-z0-9_.]+$/i.test(rawFtsCfg) ? rawFtsCfg : 'simple';
 
     // --- Search Term Conditions (on quotes q) ---
     let ftsCondition = '';
     if (hasTerm) {
-      ftsCondition = `q.fts_doc @@ ${tsQueryFn}('simple', $${paramIndex})`;
+      ftsCondition = `q.fts_doc @@ ${tsQueryFn}('${ftsConfig}', $${paramIndex})`;
       params.push(trimmedTerm);
       paramIndex += 1;
     }
@@ -365,17 +367,17 @@ const quoteModel = {
     const limitParamIdx = paramIndex + 2;
     params.push(windowLimit, offset, limit);
 
-    const tsQueryExpr = `${tsQueryFn}('simple', $1)`;
+    const tsQueryExpr = `${tsQueryFn}('${ftsConfig}', $1)`;
     const v2HeadlineTarget = `CASE
           WHEN h.in_line THEN h.text
-          WHEN to_tsvector('simple', COALESCE(h.text || ' ' || nq.text, h.text)) @@ ${tsQueryExpr}
+          WHEN to_tsvector('${ftsConfig}', COALESCE(h.text || ' ' || nq.text, h.text)) @@ ${tsQueryExpr}
             THEN COALESCE(h.text || ' ' || nq.text, h.text)
           ELSE CONCAT_WS(' ', pq.text, h.text, nq.text)
         END`;
 
     const buildDirectPageQuery = (schema) => {
       const textExpr = hasTerm
-        ? `ts_headline('simple', q.text, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE')`
+        ? `ts_headline('${ftsConfig}', q.text, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE')`
         : `q.text`;
 
       if (hasTerm && schema.isV2) {
@@ -390,7 +392,7 @@ const quoteModel = {
                    q.line_number,
                    q.text,
                    ${schema.tsStartCol} AS timestamp_start,
-                   (to_tsvector('simple', q.text) @@ ${tsQueryExpr}) AS in_line,
+                   (to_tsvector('${ftsConfig}', q.text) @@ ${tsQueryExpr}) AS in_line,
                    q.line_number - ROW_NUMBER() OVER (PARTITION BY p.video_id ORDER BY q.line_number) AS run
             FROM page p
             JOIN quotes q ON q.video_id = p.video_id
@@ -408,7 +410,7 @@ const quoteModel = {
           )
           SELECT p.video_id, p.title, p.upload_date, p.channel_source,
                  json_agg(json_build_object(
-                   'text', ts_headline('simple', ${v2HeadlineTarget}, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE'),
+                   'text', ts_headline('${ftsConfig}', ${v2HeadlineTarget}, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE'),
                    'line_number', h.line_number,
                    'timestamp_start', h.timestamp_start,
                    'in_line', h.in_line
@@ -461,7 +463,7 @@ const quoteModel = {
 
     const buildSearchQuery = (schema) => {
       const textExpr = hasTerm
-        ? `ts_headline('simple', q.text, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE')`
+        ? `ts_headline('${ftsConfig}', q.text, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE')`
         : `q.text`;
 
       if (hasTerm && schema.isV2) {
@@ -514,7 +516,7 @@ const quoteModel = {
                    q.line_number,
                    q.text,
                    ${schema.tsStartCol} AS timestamp_start,
-                   (to_tsvector('simple', q.text) @@ ${tsQueryExpr}) AS in_line,
+                   (to_tsvector('${ftsConfig}', q.text) @@ ${tsQueryExpr}) AS in_line,
                    q.line_number - ROW_NUMBER() OVER (PARTITION BY p.video_id ORDER BY q.line_number) AS run
             FROM page p
             JOIN quotes q ON q.video_id = p.video_id
@@ -536,7 +538,7 @@ const quoteModel = {
                    THEN ARRAY(SELECT w.video_id FROM video_window w ORDER BY ${windowOrder})
                  END AS window_video_ids,
                  json_agg(json_build_object(
-                   'text', ts_headline('simple', ${v2HeadlineTarget}, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE'),
+                   'text', ts_headline('${ftsConfig}', ${v2HeadlineTarget}, ${tsQueryExpr}, 'MaxWords=5, MinWords=5, HighlightAll=TRUE'),
                    'line_number', h.line_number,
                    'timestamp_start', h.timestamp_start,
                    'in_line', h.in_line

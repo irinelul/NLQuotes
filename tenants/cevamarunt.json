@@ -27,11 +27,14 @@
     "loadingMessage": "Se încarcă..."
   },
   "channels": [
-    { "id": "all", "name": "Toate clipurile" },
-    { "id": "cevamarunt", "name": "Ceva Mărunt", "dbValue": "CevaMarunt" }
+    { "id": "all", "name": "Toate canalele" },
+    { "id": "cevamarunt", "name": "Ceva Mărunt", "dbValue": "CevaMarunt" },
+    { "id": "micultoma", "name": "Micul Toma", "dbValue": "MiculToma" },
+    { "id": "sorin", "name": "Sorin Pârcălab", "dbValue": "SorinParcalab" }
   ],
   "database": {
     "envVar": "DATABASE_URL_CEVAMARUNT",
+    "ftsConfig": "public.ro_unaccent",
     "description": "PostgreSQL database for Ceva Marunt quotes"
   },
   "gameFilter": {
