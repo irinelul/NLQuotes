@@ -1,0 +1,43 @@
+{
+  "id": "cevamarunt",
+  "name": "Ceva Mărunt",
+  "displayName": "Ceva Mărunt Quotes",
+  "hostnames": ["cevamarunt.giproject.org", "www.cevamarunt.giproject.org"],
+  "port": 3004,
+  "branding": {
+    "logo": "/cevamarunt/cevamarunt.jpg",
+    "logoFallback": "/cevamarunt/cevamarunt.jpg",
+    "favicon": "/cevamarunt/cevamarunt.jpg",
+    "primaryColor": "#E53935"
+  },
+  "metadata": {
+    "title": "Ceva Mărunt Quotes - Caută replici din Ceva Mărunt",
+    "description": "Caută instant printre toate episoadele și podcasturile Ceva Mărunt de pe YouTube.",
+    "keywords": "ceva marunt, ceva mărunt, quotes, replici, cautare, podcast, standup, youtube",
+    "ogImage": "/cevamarunt/cevamarunt.jpg",
+    "siteName": "Ceva Mărunt Quotes"
+  },
+  "texts": {
+    "searchPlaceholder": "Caută o replică... (cu sau fără diacritice)",
+    "randomQuotesButton": "Replici Random",
+    "footerText": "",
+    "disclaimer": "Acest site nu este afiliat oficial cu Ceva Mărunt. Toate replicile provin din clipuri publice de pe YouTube.",
+    "totalQuotesLabel": "Total replici găsite:",
+    "noResultsMessage": "Nu s-au găsit replici. Încearcă alt termen de căutare.",
+    "loadingMessage": "Se încarcă..."
+  },
+  "channels": [
+    { "id": "all", "name": "Toate clipurile" },
+    { "id": "cevamarunt", "name": "Ceva Mărunt", "dbValue": "CevaMarunt" }
+  ],
+  "database": {
+    "envVar": "DATABASE_URL_CEVAMARUNT",
+    "description": "PostgreSQL database for Ceva Marunt quotes"
+  },
+  "gameFilter": {
+    "enabled": false,
+    "label": "Serie",
+    "tooltipText": "Filtrează după serie.",
+    "resetTooltipText": "Resetează filtrul"
+  }
+}
