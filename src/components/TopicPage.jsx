@@ -5,7 +5,7 @@ import { HighlightedQuoteText } from './HighlightedQuoteText';
 import { YouTubePlayer } from './YoutubePlayer';
 import { backdateTimestamp, formatDate, formatTimestamp } from '../services/dateHelpers';
 import { describeApiError } from '../services/apiError';
-import { pauseOtherPlayers } from '../services/youtubeApiLoader';
+import { prefetchYouTubeApi } from '../services/youtubeApiLoader';
 import styles from './TopicPage.module.css';
 
 export const TopicPage = () => {
@@ -17,7 +17,7 @@ export const TopicPage = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [limit] = useState(10);
-  const [activeTimestamp, setActiveTimestamp] = useState({ videoId: null, timestamp: null });
+  const [activeTimestamp, setActiveTimestamp] = useState({ videoId: null, timestamp: null, nonce: 0 });
 
   // Track the previous topic term. A NEW topic clears results (first-load
   // skeleton, no stale cross-topic cards dimmed) while a same-topic page
@@ -70,12 +70,12 @@ export const TopicPage = () => {
     }
   }, [term, page, limit]);
 
+  useEffect(() => {
+    if (quotes.length > 0) prefetchYouTubeApi();
+  }, [quotes.length]);
+
   const handleTimestampClick = (videoId, timestamp) => {
-    // Always pause all other players before starting a new video
-    pauseOtherPlayers(null);
-    
-    // Set the active timestamp which will trigger video loading
-    setActiveTimestamp({ videoId, timestamp });
+    setActiveTimestamp((prev) => ({ videoId, timestamp, nonce: (prev.nonce || 0) + 1 }));
   };
 
   const handlePageChange = (newPage) => {
@@ -203,9 +203,10 @@ export const TopicPage = () => {
 
               {/* Video Player */}
               <div className={styles.playerContainer}>
-                <YouTubePlayer 
+                <YouTubePlayer
                   videoId={videoGroup.video_id}
                   timestamp={activeTimestamp.videoId === videoGroup.video_id ? activeTimestamp.timestamp : null}
+                  playNonce={activeTimestamp.videoId === videoGroup.video_id ? activeTimestamp.nonce : 0}
                 />
               </div>
 

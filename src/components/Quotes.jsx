@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import React, { useState, useEffect } from 'react';
 import { TENANT } from '../config/tenant';
-import { pauseOtherPlayers } from '../services/youtubeApiLoader';
+import { pauseOtherPlayers, prefetchYouTubeApi } from '../services/youtubeApiLoader';
 import { HighlightedQuoteText } from './HighlightedQuoteText';
 import { YouTubePlayer } from './YoutubePlayer';
 import { FlagModal } from './Modals/FlagModal';
@@ -45,7 +45,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
       timestamp: null,
       lineNumber: null
   });
-  const [activeTimestamp, setActiveTimestamp] = useState({ videoId: null, timestamp: null });
+  const [activeTimestamp, setActiveTimestamp] = useState({ videoId: null, timestamp: null, nonce: 0 });
   const [isMobileView, setIsMobileView] = useState(window.innerWidth <= 768);
   const [visibleCounts, setVisibleCounts] = useState({});
 
@@ -72,6 +72,10 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
 
   useEffect(() => {
     setVisibleCounts({});
+    if (quotes && quotes.length > 0) {
+      // Pre-warm the tiny YouTube IFrame API stub so the first quote click plays immediately
+      prefetchYouTubeApi();
+    }
   }, [quotes]);
 
   // Reset active timestamp when quotes change (new search) to prevent old videos from playing
@@ -82,12 +86,12 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
       // If active timestamp is for a video not in current results, reset it
       if (activeTimestamp.videoId && !currentVideoIds.has(activeTimestamp.videoId)) {
         pauseOtherPlayers(null);
-        setActiveTimestamp({ videoId: null, timestamp: null });
+        setActiveTimestamp({ videoId: null, timestamp: null, nonce: 0 });
       }
     } else if (quotes && quotes.length === 0 && activeTimestamp.videoId) {
       // If quotes are cleared, reset active timestamp
       pauseOtherPlayers(null);
-      setActiveTimestamp({ videoId: null, timestamp: null });
+      setActiveTimestamp({ videoId: null, timestamp: null, nonce: 0 });
     }
   }, [quotes, searchTerm, activeTimestamp.videoId]); // Reset when quotes or searchTerm changes
 
@@ -146,21 +150,22 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
       return () => window.removeEventListener('scroll', onScroll);
   }, [quotes, searchTerm]);
 
-  const handleTimestampClick = (videoId, timestamp) => {
+  const handleTimestampClick = React.useCallback((videoId, timestamp) => {
       let playProps;
       if (!firstPlayFiredRef.current && resultsShownAtRef.current) {
           firstPlayFiredRef.current = true;
           playProps = { seconds_to_first_play: Math.round((Date.now() - resultsShownAtRef.current) / 1000) };
       }
-      trackQuoteEvent('quote_play', videoId, timestamp, playProps);
-      // Always pause all other players before starting a new video
-      // This ensures only one video plays at a time, especially important on mobile
-      pauseOtherPlayers(null); // Passing null to pause all players
-      
-      // Always set the active timestamp - this will trigger video loading/change
-      // The YouTubePlayer component will handle stopping previous videos
-      setActiveTimestamp({ videoId, timestamp });
-  };
+      track('quote_play', {
+          video_id: videoId,
+          quote_timestamp: Number.isFinite(Number(timestamp)) ? Math.floor(Number(timestamp)) : null,
+          search_term: searchTerm ? searchTerm.toLowerCase() : null,
+          ...(playProps ? { props: playProps } : {}),
+      });
+      // Increment nonce so re-clicking the same timestamp replays it; YouTubePlayer
+      // pauses other players without stopping/destroying the active one.
+      setActiveTimestamp((prev) => ({ videoId, timestamp, nonce: (prev.nonce || 0) + 1 }));
+  }, [searchTerm]);
 
   // Copies a link that opens this quote on its video's own page:
   // /video/<id>?t=<seconds>. That page shows the quote, plays from it, and
@@ -251,7 +256,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                               <YouTubePlayer
                                   videoId={quoteGroup.video_id}
                                   timestamp={activeTimestamp.videoId === quoteGroup.video_id ? activeTimestamp.timestamp : null}
-                                  onTimestampClick={handleTimestampClick}
+                                  playNonce={activeTimestamp.videoId === quoteGroup.video_id ? activeTimestamp.nonce : 0}
                               />
                               <div>
                                   {groupChannel} - {groupUploadDate
@@ -404,7 +409,7 @@ export const Quotes = ({ quotes = [], searchTerm, totalQuotes = 0, loading = fal
                       <YouTubePlayer
                           videoId={quoteGroup.video_id}
                           timestamp={activeTimestamp.videoId === quoteGroup.video_id ? activeTimestamp.timestamp : null}
-                          onTimestampClick={handleTimestampClick}
+                          playNonce={activeTimestamp.videoId === quoteGroup.video_id ? activeTimestamp.nonce : 0}
                       />
                   </div>
 

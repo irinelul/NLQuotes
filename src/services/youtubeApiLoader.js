@@ -34,8 +34,7 @@ export function ensureApiReady() {
 
     window.onYouTubeIframeAPIReady = () => {
       clearTimeout(timeout);
-      // Give the API a small delay to be fully initialized
-      setTimeout(resolve, 100);
+      resolve();
     };
 
     // (Re-)inject the script. A previous failed attempt leaves a dead tag
@@ -50,6 +49,10 @@ export function ensureApiReady() {
   });
 
   return loadingPromise;
+}
+
+export function prefetchYouTubeApi() {
+  ensureApiReady().catch(() => {});
 }
 
 // Global registry for players to manage multiple instances
@@ -124,13 +127,11 @@ export function pauseOtherPlayers(currentPlayer) {
             return;
           }
           
-          // Stop regardless of state - be aggressive
-          // Use both pauseVideo and stopVideo for better mobile compatibility
+          // Pause without calling stopVideo(): stopVideo() flushes YouTube's
+          // buffered stream and forces a slow 3-5s re-fetch if the user clicks
+          // back to another quote in this video.
           if (player.pauseVideo && typeof player.pauseVideo === 'function') {
             player.pauseVideo();
-          }
-          if (player.stopVideo && typeof player.stopVideo === 'function') {
-            player.stopVideo();
           }
         } catch {
           // Player is invalid, remove from registry
@@ -139,18 +140,17 @@ export function pauseOtherPlayers(currentPlayer) {
       }
     });
     
-    // Also try to stop players that are still initializing
-    // These are iframe elements that haven't called onReady yet
+    // Pause/cancel other players that are still initializing (never destroy currentPlayer)
     initializingPlayers.forEach(player => {
+      if (player === currentPlayer) return;
       try {
-        if (player && typeof player.destroy === 'function') {
-          player.destroy();
+        if (player && typeof player.pauseVideo === 'function') {
+          player.pauseVideo();
         }
       } catch {
-        // Ignore — player already destroyed
+        // Ignore — player not ready yet
       }
     });
-    initializingPlayers.clear();
   } finally {
     isStoppingPlayers = false;
   }
