@@ -4,32 +4,16 @@
 // new referrer dashboards immediately. Idempotent: only touches rows where
 // referrer_source IS NULL. Runs VACUUM ANALYZE afterwards (outside any tx).
 //
-// SSL is forced; NODE_ENV set to 'production'. No secrets are printed.
-//
-// Usage: node scripts/migrations/backfill-004.js
+// Usage: node scripts/migrations/backfill-004.js [--tenant id]
 
-import dotenv from 'dotenv';
-import fs from 'fs';
-import path from 'path';
 import pg from 'pg';
-import { fileURLToPath } from 'url';
+import { analyticsTargets } from '../analytics-targets.js';
+import { getTenantAnalyticsConfig } from '../../tenants/tenant-manager.js';
+import { internalDomainsForTenant } from '../../models/referrer.js';
 
 const { Pool } = pg;
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '..', '..');
-
-dotenv.config({ path: path.join(repoRoot, '.env') });
-process.env.NODE_ENV = 'production';
-
-const TENANTS = ['northernlion', 'hivemind', 'jrequotes', 'lttquotes', 'vinesauce'];
-const CHUNK = 10000;       // batch size for large tables
+const CHUNK = 10000;
 const LARGE_THRESHOLD = 100000;
-
-function loadTenantConfig(id) {
-  return JSON.parse(fs.readFileSync(path.join(repoRoot, 'tenants', `${id}.json`), 'utf8'));
-}
 
 function makePool(connectionString) {
   return new Pool({
@@ -44,31 +28,34 @@ function makePool(connectionString) {
 
 // Host extraction: strip http(s)://, take up to the first / or ?, lowercase.
 // This is the shared expression the backend JS impl must match.
-const HOST_EXPR = "lower(substring(referrer from '(?:https?://)?([^/?:]+)'))";
+const HOST_EXPR = "lower(substring(regexp_replace(referrer, '^https?://', '', 'i') from '^[^/:?#]+'))";
 
 const SOURCE_EXPR = `CASE
-    WHEN referrer IS NULL OR referrer = '' OR referrer = '/' THEN 'DIRECT'
-    WHEN ${HOST_EXPR} LIKE '%nlquotes.com' THEN 'INTERNAL'
-    WHEN ${HOST_EXPR} ~ 'google|bing\\.com|duckduckgo\\.com|yahoo|yandex|ecosia\\.org|search\\.brave\\.com|startpage\\.com' THEN 'ORGANIC'
-    WHEN ${HOST_EXPR} ~ 'reddit\\.com|twitter\\.com|x\\.com|youtube\\.com|youtu\\.be|discord\\.com|discord\\.gg|tiktok\\.com|facebook\\.com|instagram\\.com|linkedin\\.com|twitch\\.tv' THEN 'SOCIAL'
-    ELSE 'OTHER'
+    WHEN ${HOST_EXPR} IS NULL THEN 'direct'
+    WHEN EXISTS (SELECT 1 FROM unnest($2::text[]) AS d(domain)
+                 WHERE ${HOST_EXPR} = domain OR ${HOST_EXPR} LIKE '%.' || domain) THEN 'internal'
+    WHEN ${HOST_EXPR} ~ 'google|bing\\.com|duckduckgo\\.com|yahoo|yandex|ecosia\\.org|search\\.brave\\.com|startpage\\.com' THEN 'organic'
+    WHEN ${HOST_EXPR} ~ 'reddit\\.com|twitter\\.com|x\\.com|youtube\\.com|youtu\\.be|discord\\.com|discord\\.gg|tiktok\\.com|facebook\\.com|instagram\\.com|linkedin\\.com|twitch\\.tv' THEN 'social'
+    ELSE 'other'
   END`;
 
 const MEDIUM_EXPR = `CASE
-    WHEN referrer IS NULL OR referrer = '' OR referrer = '/' THEN NULL
-    ELSE ${HOST_EXPR}
+    WHEN ${HOST_EXPR} IS NULL THEN NULL
+    ELSE left(${HOST_EXPR}, 100)
   END`;
 
 const UPDATE_SQL = `
   UPDATE analytics_events
   SET referrer_source = ${SOURCE_EXPR},
       referrer_medium = ${MEDIUM_EXPR}
-  WHERE referrer_source IS NULL`;
+  WHERE tenant_id = $1 AND referrer_source IS NULL`;
 
-async function backfillForTenant(tenantId, envVar) {
+async function backfillForTenant(tenant) {
+  const tenantId = tenant.id;
+  const { url: dbUrl, envVar } = getTenantAnalyticsConfig(tenant);
+  const params = [tenantId, internalDomainsForTenant(tenant)];
   const out = { tenant: tenantId, status: 'unknown', total: null, toBackfill: null, backfilled: 0, batched: false, vacuumed: false, detail: null };
 
-  const dbUrl = process.env[envVar];
   if (!dbUrl) {
     out.status = 'skipped-no-creds';
     out.detail = `env var ${envVar} is not set`;
@@ -89,10 +76,10 @@ async function backfillForTenant(tenantId, envVar) {
       return out;
     }
 
-    const totals = await pool.query('SELECT COUNT(*)::bigint AS n FROM analytics_events');
+    const totals = await pool.query('SELECT COUNT(*)::bigint AS n FROM analytics_events WHERE tenant_id = $1', [tenantId]);
     out.total = Number(totals.rows[0].n);
 
-    const pending = await pool.query('SELECT COUNT(*)::bigint AS n FROM analytics_events WHERE referrer_source IS NULL');
+    const pending = await pool.query('SELECT COUNT(*)::bigint AS n FROM analytics_events WHERE tenant_id = $1 AND referrer_source IS NULL', [tenantId]);
     out.toBackfill = Number(pending.rows[0].n);
 
     if (out.toBackfill === 0) {
@@ -102,20 +89,20 @@ async function backfillForTenant(tenantId, envVar) {
 
     if (out.total <= LARGE_THRESHOLD) {
       // Single UPDATE — small table.
-      const res = await pool.query(UPDATE_SQL);
+      const res = await pool.query(UPDATE_SQL, params);
       out.backfilled = res.rowCount || 0;
     } else {
       // Batched by id range to avoid long locks.
       out.batched = true;
       const bounds = await pool.query(`
         SELECT min(id)::bigint AS lo, max(id)::bigint AS hi
-        FROM analytics_events WHERE referrer_source IS NULL`);
+        FROM analytics_events WHERE tenant_id = $1 AND referrer_source IS NULL`, [tenantId]);
       const lo = Number(bounds.rows[0].lo);
       const hi = Number(bounds.rows[0].hi);
       for (let cur = lo; cur <= hi; cur += CHUNK) {
         const res = await pool.query(
-          `${UPDATE_SQL} AND id >= $1 AND id < $2`,
-          [cur, cur + CHUNK]
+          `${UPDATE_SQL} AND id >= $3 AND id < $4`,
+          [...params, cur, cur + CHUNK]
         );
         out.backfilled += res.rowCount || 0;
       }
@@ -136,15 +123,8 @@ async function backfillForTenant(tenantId, envVar) {
 
 async function main() {
   const results = [];
-  for (const tenantId of TENANTS) {
-    let envVar;
-    try {
-      envVar = loadTenantConfig(tenantId).database?.envVar;
-    } catch (e) {
-      results.push({ tenant: tenantId, status: 'error', detail: `cannot read tenant config: ${e.message}` });
-      continue;
-    }
-    results.push(await backfillForTenant(tenantId, envVar));
+  for (const tenant of analyticsTargets()) {
+    results.push(await backfillForTenant(tenant));
   }
 
   console.log('\n========== backfill-004 results ==========');

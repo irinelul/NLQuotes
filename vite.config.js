@@ -1,11 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import dotenv from 'dotenv';
+import 'dotenv/config';
 import { configuredTenant, getTenantById, validateTenantAssets } from './tenants/tenant-manager.js';
 import { renderSpaHtml } from './utils/renderSpaHtml.js';
 import { renderRobots } from './utils/tenantPage.js';
 
-dotenv.config();
 
 const pinnedTenant = configuredTenant();
 const tenant = pinnedTenant || getTenantById('northernlion');

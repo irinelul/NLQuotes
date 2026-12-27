@@ -3,9 +3,7 @@
 // whose connection env var is present in .env.
 //
 // Safety notes:
-//  - SSL is forced (ssl:{rejectUnauthorized:false}) regardless of NODE_ENV, and
-//    NODE_ENV is also set to 'production' for belt-and-suspenders parity with
-//    models/postgres.js.
+//  - SSL is forced for the production databases.
 //  - The ALTER is one statement; CREATE INDEX CONCURRENTLY is its OWN separate
 //    statement. No statement is wrapped in an explicit transaction (pg autocommits
 //    each pool.query), which is required because CONCURRENTLY cannot run inside a
@@ -15,30 +13,11 @@
 //
 // Usage: node scripts/migrations/apply-004.js
 
-import dotenv from 'dotenv';
-import fs from 'fs';
-import path from 'path';
 import pg from 'pg';
-import { fileURLToPath } from 'url';
+import { analyticsTargets } from '../analytics-targets.js';
+import { getTenantAnalyticsConfig } from '../../tenants/tenant-manager.js';
 
 const { Pool } = pg;
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '..', '..');
-
-// Load .env from repo root and force production SSL behavior.
-dotenv.config({ path: path.join(repoRoot, '.env') });
-process.env.NODE_ENV = 'production';
-
-// The 5 tenants this product ships. Each tenant's DB URL lives in the env var
-// named by its tenant config's database.envVar.
-const TENANTS = ['northernlion', 'hivemind', 'jrequotes', 'lttquotes', 'vinesauce'];
-
-function loadTenantConfig(id) {
-  const filePath = path.join(repoRoot, 'tenants', `${id}.json`);
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-}
 
 function makePool(connectionString) {
   return new Pool({
@@ -81,7 +60,7 @@ const INDEX_SQL = `
     WHERE session_id IS NOT NULL;
 `;
 
-async function applyForTenant(tenantId, envVar) {
+async function applyForTenant(tenantId, envVar, dbUrl) {
   const outcome = {
     tenant: tenantId,
     envVar,
@@ -91,7 +70,6 @@ async function applyForTenant(tenantId, envVar) {
     manual: null,
   };
 
-  const dbUrl = process.env[envVar];
   if (!dbUrl) {
     outcome.status = 'skipped-no-creds';
     outcome.detail = `env var ${envVar} is not set`;
@@ -130,16 +108,12 @@ async function applyForTenant(tenantId, envVar) {
 
 async function main() {
   const results = [];
-  for (const tenantId of TENANTS) {
-    let cfg;
-    try {
-      cfg = loadTenantConfig(tenantId);
-    } catch (e) {
-      results.push({ tenant: tenantId, envVar: null, status: 'error', detail: `cannot read tenant config: ${e.message}` });
-      continue;
-    }
-    const envVar = cfg.database?.envVar;
-    results.push(await applyForTenant(tenantId, envVar));
+  const seen = new Set();
+  for (const tenant of analyticsTargets()) {
+    const { envVar, url } = getTenantAnalyticsConfig(tenant);
+    if (url && seen.has(url)) continue;
+    results.push(await applyForTenant(tenant.id, envVar, url));
+    seen.add(url);
   }
 
   // Compact, secret-free report.

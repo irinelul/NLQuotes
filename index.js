@@ -1333,15 +1333,24 @@ app.use(async (req, res) => {
   if (metadata.status === 503) res.set('Retry-After', '600');
 
   const tenantDomain = sitemapBase(req);
+  const frameOrigins = new Set([
+    'https://www.youtube.com',
+    'https://youtube.com',
+    'https://www.youtube-nocookie.com',
+    'https://youtube-nocookie.com',
+  ]);
+  if (tenant?.metabase?.publicDashboardUrl) {
+    frameOrigins.add(new URL(tenant.metabase.publicDashboardUrl).origin);
+  }
 
-  // CSP with explicit YouTube domains (wildcards might not work in Coolify)
+  // CSP with explicit YouTube + tenant Metabase domains (wildcards might not work in Coolify)
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com https://www.googleapis.com https://apis.google.com; " +
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
     "img-src 'self' " + tenantDomain + " https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://i.ytimg.com https://img.youtube.com https://www.googlevideo.com https://googlevideo.com data: blob:; " +
-    "frame-src 'self' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://metabase.nlquotes.com; " +
+    `frame-src 'self' ${[...frameOrigins].join(' ')}; ` +
     "connect-src 'self' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com; " +
     "media-src 'self' https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://youtube-nocookie.com https://www.googlevideo.com https://googlevideo.com; " +
     "object-src 'none'"

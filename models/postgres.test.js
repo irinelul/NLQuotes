@@ -9,6 +9,7 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
   let poolQuerySpy;
 
   beforeEach(() => {
+    vi.stubEnv('DATABASE_URL', 'postgresql://localhost:5432/quotes');
     quoteModel.clearSearchCache();
     pool = getPoolForTenant(null);
     mockClient = {
@@ -21,6 +22,7 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('getGameList queries the normalized videos table instead of quotes', async () => {

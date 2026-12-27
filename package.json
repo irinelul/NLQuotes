@@ -11,6 +11,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "start": "node index.js",
+    "analytics:import": "node scripts/migrations/import-analytics.js",
+    "analytics:migrate": "node scripts/migrations/analytics.js",
+    "analytics:metabase": "node scripts/metabase/provision.js",
     "test": "vitest"
   },
   "dependencies": {

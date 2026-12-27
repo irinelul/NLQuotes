@@ -53,15 +53,16 @@ This repository serves existing transcripts. It includes neither a transcript du
 
 - [`videos`](migrations/006_v2_normalized_schema.sql) stores one row per video, including its channel, upload date, game, and quote count.
 - `quotes` stores transcript lines joined by `video_id`. [The search queries](models/postgres.js) use `text`, `line_number`, and a PostgreSQL `fts_doc` search vector. They support both the original `timestamp_start`, `timestamp_start_seconds`, and `timestamp_end_seconds` columns and the newer `start_s` and `end_s` layout.
-- In-house analytics uses the same database. See [analytics tables](migrations/003_create_analytics_events.sql) and [session tracking](migrations/004_session_journey.sql).
+- In-house analytics defaults to the site's quote database. [Configure shared or dedicated analytics and Metabase](tenants/README.md#analytics-and-metabase) for the Stats page.
 
 ## Sites and tenants
 
-A tenant is a site with its own domain, branding, channel filters, and quote database. All five sites share the same React bundle. Express selects the site and embeds its public settings in the HTML before React starts.
+A tenant is a site with its own domain, branding, channel filters, and quote database. All six sites share the same React bundle. Express selects the site and embeds its public settings in the HTML before React starts.
 
 | Site | `TENANT_ID` | Database variable |
 | --- | --- | --- |
 | [NLQuotes](tenants/northernlion.json) | `northernlion` | `DATABASE_URL` |
+| [Ceva Mărunt Quotes](tenants/cevamarunt.json) | `cevamarunt` | `DATABASE_URL_CEVAMARUNT` |
 | [HiveQuotes](tenants/hivemind.json) | `hivemind` | `DATABASE_URL_HIVEMIND` |
 | [JREQuotes](tenants/jrequotes.json) | `jrequotes` | `DATABASE_URL_JRE` |
 | [LTTQuotes](tenants/lttquotes.json) | `lttquotes` | `DATABASE_URL_LTT` |
@@ -92,4 +93,4 @@ Lint and unit tests run without a live database. The build validates every tenan
 2. Set the tenant and database variables at runtime. Match the service’s internal port to `PORT`. The image starts Express directly.
 3. On each domain, check `/api/tenant` for the expected `id` and `/api/health` for `"healthy": true`. Run a search and open a transcript to verify the data belongs to that site.
 
-For quote reports and feedback, set `DISCORD_WEBHOOK_URL` at runtime. The Stats page reads `metabase.publicDashboardUrl` from the tenant JSON. [Dashboard maintenance scripts](scripts/metabase) are available separately.
+For quote reports and feedback, set `DISCORD_WEBHOOK_URL` at runtime. The Stats page shows 30-day usage totals until a public dashboard is configured. See the [analytics deployment guide](tenants/README.md#analytics-and-metabase).

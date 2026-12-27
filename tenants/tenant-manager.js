@@ -17,7 +17,7 @@ const deploymentAliases = new Map([
 for (const file of fs.readdirSync(__dirname).filter(name => name.endsWith('.json'))) {
   const tenant = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8'));
   const { id, hostnames, branding } = tenant;
-  if (typeof id !== 'string' || !/^[a-z0-9_-]+$/.test(id) || byId.has(id) || !tenant.name || !tenant.displayName ||
+  if (typeof id !== 'string' || id.length > 50 || !/^[a-z0-9_-]+$/.test(id) || byId.has(id) || !tenant.name || !tenant.displayName ||
       !Array.isArray(hostnames) || !hostnames.length || !branding?.logo ||
       !hostnames.every(host => typeof host === 'string' && /^(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*$/i.test(host)) ||
       hostnames[0].startsWith('*.')) {
@@ -82,9 +82,27 @@ export function validateTenantAssets(publicDir) {
 }
 
 // Only this allowlist crosses the server/browser boundary.
+// Strip internal Metabase provisioning IDs (databaseId, dashboardId, etc.) so
+// only publicDashboardUrl is exposed in window.__TENANT_CONFIG__.
 export function publicTenant(tenant) {
   const { id, name, displayName, locale, features, hostnames, branding, metadata, texts, channels, metabase, gameFilter } = tenant;
-  return { id, name, displayName, locale, features, hostnames, branding, metadata, texts, channels, metabase, gameFilter };
+  const publicMetabase = metabase?.publicDashboardUrl
+    ? { publicDashboardUrl: metabase.publicDashboardUrl }
+    : undefined;
+  return {
+    id,
+    name,
+    displayName,
+    locale,
+    features,
+    hostnames,
+    branding,
+    metadata,
+    texts,
+    channels,
+    ...(publicMetabase ? { metabase: publicMetabase } : {}),
+    gameFilter,
+  };
 }
 
 // Optionally rewrite database name to *_v2 when USE_V2_DB=true
@@ -111,4 +129,67 @@ export function getTenantDatabaseUrl(tenant) {
   // On a shared server never substitute another site's quote database.
   const fallback = tenant && configuredTenant()?.id === tenant.id ? process.env.DATABASE_URL : undefined;
   return applyV2DatabaseSuffix(process.env[envVar] || fallback);
+}
+
+export function tenantEnvSuffix(tenant) {
+  return tenant.id.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+}
+
+// Default to the quote DB. An explicit shared mode must never silently
+// send events to the quote DB if a deployment secret is missing.
+export function getTenantAnalyticsConfig(tenant) {
+  const options = tenant.analytics || {};
+  const mode = (process.env['ANALYTICS_DB_MODE_' + tenantEnvSuffix(tenant)] ||
+    options.mode || tenant.metabase?.dbMode || process.env.ANALYTICS_DB_MODE || 'auto').trim().toLowerCase();
+  if (!['auto', 'own', 'shared'].includes(mode)) throw new Error('Invalid analytics mode for ' + tenant.id);
+
+  const own = options.envVar || 'ANALYTICS_DATABASE_URL_' + tenantEnvSuffix(tenant);
+  const shared = options.sharedEnvVar || 'ANALYTICS_DATABASE_URL';
+  if (mode === 'shared' || (mode === 'auto' && !options.envVar && !process.env[own] && process.env[shared])) {
+    return { mode: 'shared', envVar: shared, url: process.env[shared], isDedicatedAnalyticsDb: true };
+  }
+  if (process.env[own] || options.envVar) {
+    return { mode: 'own', envVar: own, url: process.env[own], isDedicatedAnalyticsDb: true };
+  }
+  const envVar = tenant.database?.envVar || 'DATABASE_URL';
+  return {
+    mode: 'own',
+    envVar: !process.env[envVar] && configuredTenant()?.id === tenant.id ? 'DATABASE_URL' : envVar,
+    url: getTenantDatabaseUrl(tenant),
+    isDedicatedAnalyticsDb: false,
+  };
+}
+
+export function getTenantAnalyticsDatabaseUrl(tenant) {
+  return getTenantAnalyticsConfig(tenant).url;
+}
+
+export function dashboardUrlForTenant(tenant) {
+  const key = 'METABASE_PUBLIC_DASHBOARD_URL_' + tenantEnvSuffix(tenant);
+  const config = getTenantAnalyticsConfig(tenant);
+  // A legacy dashboard on the quote DB cannot follow a change of data source.
+  const value = process.env[key] ?? (config.isDedicatedAnalyticsDb && tenant.metabase?.quoteDbOnly
+    ? undefined : tenant.metabase?.publicDashboardUrl);
+  if (!value || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+  url.hash = '';
+  return url.href;
+}
+
+// Resolve once at startup for CSP, referrer classification, HTML and /api/tenant.
+const dashboardOwners = new Map();
+for (const tenant of byId.values()) {
+  const publicDashboardUrl = dashboardUrlForTenant(tenant);
+  if (publicDashboardUrl) {
+    // Public URL filters are mutable and cannot separate tenants.
+    const url = new URL(publicDashboardUrl);
+    const key = url.origin + url.pathname.replace(/\/+$/, '');
+    const existing = dashboardOwners.get(key);
+    if (existing) throw new Error(`Dashboard shared between ${existing} and ${tenant.id}`);
+    dashboardOwners.set(key, tenant.id);
+  }
+  if (publicDashboardUrl || tenant.metabase) {
+    tenant.metabase = { ...tenant.metabase, publicDashboardUrl };
+  }
 }

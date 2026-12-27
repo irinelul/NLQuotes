@@ -68,9 +68,12 @@ test('truncates medium to 100 chars', () => {
     expect(medium).toBe('a'.repeat(100));
 });
 
-test('internal takes precedence over a host that also matches a social keyword', () => {
-    // nlquotes.com is checked first, so even contrived hosts fall to internal.
-    expect(categorizeReferrer('https://nlquotes.com.youtube.com')).toEqual({ source: 'internal', medium: 'nlquotes.com.youtube.com' });
+test('internal hosts are specific to the site and must match a domain boundary', () => {
+    const tenant = { hostnames: ['hivequotes.xyz', '*.hivequotes.xyz'] };
+    expect(categorizeReferrer('https://www.hivequotes.xyz/', tenant).source).toBe('internal');
+    expect(categorizeReferrer('https://nlquotes.com/', tenant).source).toBe('other');
+    expect(categorizeReferrer('https://nothivequotes.xyz/', tenant).source).toBe('other');
+    expect(categorizeReferrer('https://nlquotes.com.youtube.com').source).toBe('social');
 });
 
 test('task-required referrer inputs across all five categories', () => {

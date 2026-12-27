@@ -1,8 +1,6 @@
 -- In-house privacy-friendly analytics.
--- One row per event. No IPs, no cookies: visitors are identified only by a
--- 16-hex-char hash of (daily rotating salt + IP + user agent), computed
--- server-side. The salt lives in analytics_salt and is never reused across
--- days, so hashes cannot be correlated across days or reversed to an IP.
+-- The server stores only a 16-hex-character visitor hash. Migration 009
+-- scopes the persistent salt to each tenant. Older rows used daily salts.
 
 CREATE TABLE IF NOT EXISTS analytics_salt (
     day DATE PRIMARY KEY,

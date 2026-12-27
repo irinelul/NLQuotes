@@ -2,7 +2,7 @@
   "id": "hivemind",
   "name": "Hivemind",
   "displayName": "HiveQuotes",
-  "hostnames": ["hivequotes.xyz", "www.hivequotes.xyz"],
+  "hostnames": ["hivequotes.giproject.org", "hivequotes.xyz", "www.hivequotes.xyz"],
   "port": 3002,
   "branding": {
     "logo": "/hivemind/hivemind.jpg",

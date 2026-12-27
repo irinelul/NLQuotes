@@ -352,6 +352,24 @@ const Stats = () => {
             </section>
           )}
 
+          {!metabaseUrl && community?.usage && (
+            <section className={styles.totalsBand} aria-label="Site usage">
+              <div className={styles.dashboardHeader}>
+                <h2 className={styles.sectionHeading}>Site usage over the last {community.windowDays} days</h2>
+                <span className={styles.sectionNote}>Visitors are estimated from IP and browser combinations.</span>
+              </div>
+              <dl className={styles.totalsRow}>
+                {Object.entries({ visitors: 'Unique visitors', sessions: 'Sessions', searches: 'Searches', plays: 'Quote plays' })
+                  .map(([key, label]) => (
+                    <div className={styles.totalItem} key={key}>
+                      <dt>{label}</dt>
+                      <dd>{formatNumber(community.usage[key])}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </section>
+          )}
+
           {community && (community.mostPlayedVideo || community.unansweredSearches?.length > 0) && (
             <section className={styles.band}>
               <div className={styles.bandLabelCol}>

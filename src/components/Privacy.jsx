@@ -65,7 +65,7 @@ const Privacy = () => {
       </p>
       <ul className={styles.list}>
         <li className={styles.listItem}>
-          <strong>Anonymous Visitor Hashes:</strong> To count unique visitors without storing personal information, we compute a short, one-way hash from your IP address and browser signature combined with a random server-side salt. Your IP address is never stored and the hash cannot be reversed directly to your IP. Because the salt is kept constant, returning visits from the same IP and browser can be deduplicated across days.
+          <strong>Unique visitor estimates.</strong> We combine your IP address and browser’s user agent with a site-specific salt to create a short, one-way hash. Analytics stores the hash and leaves out the IP address. The salt stays the same across days, so repeat visits with the same IP address and browser count once. A network or browser change can count you again, and people sharing the same IP and browser version can count as one.
         </li>
         <li className={styles.listItem}>
           <strong>Usage Events:</strong> We record events such as search terms, filters used (game, channel, year, sort order), page views, pagination, the page that referred you to the site, interactions with quotes (playing, copying, sharing, or flagging a quote), and general feature usage (switching theme, opening the changelog, submitting feedback, or following the GitHub link).

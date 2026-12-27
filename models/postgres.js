@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import pg from 'pg';
-import { configuredTenant, getTenantById, getTenantDatabaseUrl } from '../tenants/tenant-manager.js';
+import { configuredTenant, getTenantAnalyticsDatabaseUrl, getTenantById, getTenantDatabaseUrl } from '../tenants/tenant-manager.js';
 import { normalizeSearchTerm } from '../utils/searchTerm.js';
 import { toDateOnly } from '../utils/dateOnly.js';
 import { SearchCache, buildQueryKey, buildPageKey } from '../utils/searchCache.js';
@@ -21,7 +21,8 @@ function attachCacheStatus(payload, status) {
   return payload;
 }
 
-// Pool manager - creates and caches pools per tenant
+// Reuse a single pg.Pool for each distinct connection, including when
+// analytics and quotes use the same URL.
 const pools = new Map();
 // Tracks whether a pool's `quotes` table uses the v2 columns (`start_s`/`end_s`, integer `line_number`)
 // vs the v1 columns (`timestamp_start`/`timestamp_start_seconds`, varchar `line_number`).
@@ -63,20 +64,26 @@ function flipQuotesSchemaForPool(pool) {
   return getQuotesSchemaForPool(pool);
 }
 
-function getPoolForTenant(tenant) {
-  tenant ||= defaultTenant;
-  const tenantId = tenant.id;
-
-  if (!pools.has(tenantId)) {
-    const dbUrl = getTenantDatabaseUrl(tenant);
-    if (!dbUrl) {
-      throw new Error(`No database URL configured for tenant ${tenantId}`);
-    }
-    pools.set(tenantId, createPool(dbUrl));
+function poolForUrl(url, tenantId) {
+  if (!pools.has(url)) {
+    pools.set(url, createPool(url));
     console.log(`Created database pool for tenant: ${tenantId}`);
   }
+  return pools.get(url);
+}
 
-  return pools.get(tenantId);
+function getPoolForTenant(tenant) {
+  tenant ||= defaultTenant;
+  const url = getTenantDatabaseUrl(tenant);
+  if (!url) throw new Error(`No database URL configured for tenant ${tenant.id}`);
+  return poolForUrl(url, tenant.id);
+}
+
+function getAnalyticsPoolForTenant(tenant) {
+  tenant ||= defaultTenant;
+  const url = getTenantAnalyticsDatabaseUrl(tenant);
+  if (!url) throw new Error(`No analytics database URL configured for tenant ${tenant.id}`);
+  return poolForUrl(url, tenant.id);
 }
 
 function createPool(connectionString) {
@@ -108,10 +115,7 @@ function createPool(connectionString) {
 }
 
 const defaultTenant = configuredTenant() || getTenantById('northernlion');
-const defaultPool = createPool(getTenantDatabaseUrl(defaultTenant));
-pools.set(defaultTenant.id, defaultPool);
-
-export { getPoolForTenant };
+export { getPoolForTenant, getAnalyticsPoolForTenant };
 
 // Warm up the default connection pool (skip during unit test runs)
 if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && getTenantDatabaseUrl(defaultTenant)) {

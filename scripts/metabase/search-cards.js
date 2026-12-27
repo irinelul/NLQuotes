@@ -1,10 +1,4 @@
-// Card definitions for the "Search behaviour" and "Server-rendered pages"
-// dashboard sections. Pure data — provisioning lives in build-search-cards.js —
-// so the SQL can be checked against a scratch database without Metabase.
-//
-// Conventions follow build-journey-cards.js: native SQL on analytics_events,
-// 30-day window, no tenant_id filter (parity with card 40).
-
+// All SQL is scoped to the tenant by dashboard.js before provisioning.
 const WINDOW = `created_at >= now() - interval '30 days'`;
 
 export const CARDS = [
@@ -38,7 +32,7 @@ export const CARDS = [
     display: 'bar',
     description: 'Filter changes by filter, last 30 days.',
     dim: 'Filter', metric: 'Changes',
-    sql: `SELECT props->>'filter' AS "Filter", count(*) AS "Changes" FROM analytics_events WHERE event_type = 'filter_change' AND props ? 'filter' AND ${WINDOW} GROUP BY 1 ORDER BY 2 DESC;`,
+    sql: `SELECT props->>'filter' AS "Filter", count(*) AS "Changes" FROM analytics_events WHERE event_type = 'filter_change' AND jsonb_exists(props, 'filter') AND ${WINDOW} GROUP BY 1 ORDER BY 2 DESC;`,
   },
 
   // ---- Server-rendered pages ------------------------------------------------
@@ -66,23 +60,13 @@ export const CARDS = [
 
 // Grid layout, relative to each section's start row. Same sizes as the journey
 // section: 24x1 headings, 6x3 scalars, 12x6 bars/tables.
-// Cards this script used to create and no longer wants. Archived (restorable
-// from Metabase's trash) on every run, along with their dashboard tiles.
-// There is no strict/flexible search mode in the product, so the phrasing
-// split charted nothing useful, and search errors are no longer tracked.
-export const RETIRED_CARDS = [
-  'Search phrasing (exact vs flexible)',
-  'Search errors by kind',
-  'Top zero-result searches',
-];
-
 export const SECTIONS = [
   {
     heading: '## 🔍 What people search',
     layout: [
       { name: 'Zero-result search rate %', row: 1, col: 0, size_x: 6, size_y: 3 },
       { name: 'Search → play %', row: 1, col: 6, size_x: 6, size_y: 3 },
-      { name: 'Searches / session', row: 1, col: 18, size_x: 6, size_y: 3 },
+      { name: 'Searches / session', row: 1, col: 12, size_x: 6, size_y: 3 },
     ],
     height: 4,
   },
@@ -90,8 +74,8 @@ export const SECTIONS = [
     heading: '## ⚡ How people use the site',
     layout: [
       { name: 'Filter usage', row: 1, col: 12, size_x: 12, size_y: 6 },
-      { name: 'p95 search latency (ms)', row: 13, col: 18, size_x: 6, size_y: 3 },
+      { name: 'p95 search latency (ms)', row: 1, col: 0, size_x: 6, size_y: 3 },
     ],
-    height: 16,
+    height: 7,
   },
 ];

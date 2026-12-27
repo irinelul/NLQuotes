@@ -14,11 +14,12 @@ function makeReq({ ip = '203.0.113.10', ua = 'Mozilla/5.0 TestBrowser/1.0' } = {
 
 function makePool(existingRows = new Map()) {
     const rows = new Map(existingRows);
-    const query = vi.fn(async (_sql, [sentinelDay, today, fresh]) => {
-        if (!rows.has(sentinelDay)) {
-            rows.set(sentinelDay, rows.get(today) ?? fresh);
-        }
-        return { rows: [{ salt: rows.get(sentinelDay) }] };
+    const sites = new Map();
+    const query = vi.fn(async (_sql, [sentinelDay, today, fresh, tenantId]) => {
+        if (!sites.has(tenantId)) sites.set(tenantId, sites.size ? new Map() : rows);
+        const site = sites.get(tenantId);
+        if (!site.has(sentinelDay)) site.set(sentinelDay, site.get(today) ?? fresh);
+        return { rows: [{ salt: site.get(sentinelDay) }] };
     });
     return { query, rows };
 }
@@ -74,6 +75,20 @@ describe('analytics persistent visitor salt', () => {
         const nextMonthHash = await visitorHash(req, pool, 'northernlion');
         expect(nextMonthHash).toBe(day1Hash);
         expect(pool.query).toHaveBeenCalledTimes(2);
+    });
+
+    it('isolates simultaneous visitors in one shared DB, including after a restart', async () => {
+        const pool = makePool();
+        const req = makeReq();
+        const [a, b, repeat] = await Promise.all(['a', 'b', 'a'].map(id => visitorHash(req, pool, id)));
+        expect(a).not.toBe(b);
+        expect(a).toBe(repeat);
+        expect(pool.query).toHaveBeenCalledTimes(2);
+        clearSaltCache();
+        vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
+        expect(await visitorHash(req, pool, 'b')).toBe(b);
+        expect(await visitorHash(req, pool, 'a')).toBe(a);
+        expect(await visitorHash(req, makePool(), 'a')).not.toBe(a);
     });
 
     it('isolates cached salts per tenant and distinguishes different visitors', async () => {

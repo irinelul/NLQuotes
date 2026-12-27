@@ -2,7 +2,7 @@
     "id": "vinesauce",
     "name": "Vinesauce",
     "displayName": "Vinesauce",
-    "hostnames": ["vinesauce.com", "www.vinesauce.com"],
+    "hostnames": ["vinequotes.giproject.org", "vinequotes.xyz", "vinesauce.com", "www.vinesauce.com"],
     "port": 3002,
     "branding": {
       "logo": "/vinesauce/vinesauce.jpg",
