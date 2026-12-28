@@ -16,6 +16,9 @@ import { toDateOnly } from './dateOnly.js';
 
 const escXml = (s) =>
   String(s)
+    // Strip ASCII control chars invalid in XML 1.0 (except tab, LF, CR)
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -41,6 +44,46 @@ export function buildUrlset(urls) {
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    (body ? body + '\n' : '') +
+    '</urlset>\n'
+  );
+}
+
+// Video sitemap urlset with Google's <video:video> extension so Search Console
+// discovers videos directly from the sitemap (instead of 0 discovered videos).
+// urls: [{ loc, lastmod?, video: { thumbnailLoc, title, description, playerLoc, duration?, publicationDate? } }]
+export function buildVideoUrlset(urls) {
+  const body = urls
+    .map(({ loc, lastmod, video }) => {
+      const when = asDate(lastmod);
+      const pubDate = asDate(video?.publicationDate || lastmod);
+      // Google's video sitemap spec caps <video:duration> at 28800 seconds (8h).
+      const dur = Number.isFinite(video?.duration) && video.duration > 0 && video.duration <= 28800
+        ? Math.round(video.duration)
+        : null;
+      const videoBlock = video
+        ? '    <video:video>\n' +
+          `      <video:thumbnail_loc>${escXml(video.thumbnailLoc)}</video:thumbnail_loc>\n` +
+          `      <video:title>${escXml(String(video.title || 'Untitled video').slice(0, 200))}</video:title>\n` +
+          `      <video:description>${escXml(String(video.description || '').slice(0, 2048))}</video:description>\n` +
+          `      <video:player_loc>${escXml(video.playerLoc)}</video:player_loc>\n` +
+          (dur ? `      <video:duration>${dur}</video:duration>\n` : '') +
+          (pubDate ? `      <video:publication_date>${pubDate}</video:publication_date>\n` : '') +
+          '    </video:video>\n'
+        : '';
+      return (
+        '  <url>\n' +
+        `    <loc>${escXml(loc)}</loc>\n` +
+        (when ? `    <lastmod>${when}</lastmod>\n` : '') +
+        videoBlock +
+        '  </url>'
+      );
+    })
+    .join('\n');
+
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">\n' +
     (body ? body + '\n' : '') +
     '</urlset>\n'
   );

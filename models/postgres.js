@@ -1114,7 +1114,8 @@ const quoteModel = {
                 v.title,
                 v.game_name,
                 v.upload_date,
-                v.quote_count
+                v.quote_count,
+                v.duration_seconds
          FROM videos v
          WHERE v.quote_count >= $1
            AND ($2::date IS NULL OR v.upload_date >= $2::date)
@@ -1132,6 +1133,7 @@ const quoteModel = {
         gameName: r.game_name,
         uploadDate: r.upload_date,
         quoteCount: parseInt(r.quote_count, 10),
+        durationSeconds: r.duration_seconds != null ? Math.round(Number(r.duration_seconds)) : null,
       }));
     } catch (error) {
       // Deliberately NOT swallowed into an empty array. This list decides which

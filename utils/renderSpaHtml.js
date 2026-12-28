@@ -38,6 +38,15 @@ export function renderSpaHtml(html, tenant, page = getSpaMetadata('/', new URLSe
     },
     keywords: keywords.split(',').map(k => k.trim()).filter(Boolean),
   };
+  const homeLinksPayload = page.isHome && links
+    ? {
+      latest: (links.latest || []).map((v) => ({ videoId: v.videoId, title: v.title || 'Untitled video' })),
+      games: (links.games || []).map((g) => ({ slug: g.slug, name: g.name, count: g.count })),
+    }
+    : null;
+  const homeLinksScript = homeLinksPayload
+    ? `\n    <script>window.__HOME_LINKS__ = ${inlineJson(homeLinksPayload)};</script>`
+    : '';
   const head = `<link rel="icon" href="${escapeHtml(favicon)}" type="${imageType(favicon)}" />
     <link rel="apple-touch-icon" href="${escapeHtml(favicon)}" />
     <link rel="preload" as="image" href="${escapeHtml(logoPath)}" fetchpriority="high" />
@@ -61,7 +70,7 @@ export function renderSpaHtml(html, tenant, page = getSpaMetadata('/', new URLSe
     <meta name="twitter:description" content="${description}" />
     <meta name="twitter:image" content="${escapeHtml(ogImage)}" />
     <script type="application/ld+json">${inlineJson(website)}</script>
-    <script>window.__TENANT_CONFIG__ = ${inlineJson(publicTenant(tenant))};</script>`;
+    <script>window.__TENANT_CONFIG__ = ${inlineJson(publicTenant(tenant))};</script>${homeLinksScript}`;
 
   // Preload the logo in the head, but let React paint it with the search UI.
   const fallback = page.isHome

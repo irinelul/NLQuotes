@@ -31,8 +31,8 @@
   
   "channels": [
     { "id": "all", "name": "All Sources" },
-    { "id": "librarian", "name": "Librarian", "dbValue": "Librarian" },
-    { "id": "northernlion", "name": "Northernlion", "dbValue": "Northernlion" }
+    { "id": "librarian", "name": "Librarian", "dbValue": "Librarian", "url": "https://www.youtube.com/@TheLibraryofLetourneau" },
+    { "id": "northernlion", "name": "Northernlion", "dbValue": "Northernlion", "url": "https://www.youtube.com/@Northernlion" }
   ],
   
   "database": {

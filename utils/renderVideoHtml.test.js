@@ -117,3 +117,10 @@ test('long shared quotes are cut at a word boundary in the preview', () => {
     // The page itself shows the whole line.
     expect(html).toContain(`<blockquote>${long}</blockquote>`);
 });
+
+test('VideoObject creator includes url to satisfy Google Video Enhancements', () => {
+    const html = page();
+    expect(html).toContain('"creator":{"@type":"Person","name":"Northernlion","url":"https://www.youtube.com/@Northernlion"}');
+    const fallbackHtml = page({ channel: 'OtherChannel' });
+    expect(fallbackHtml).toContain('"creator":{"@type":"Person","name":"OtherChannel","url":"https://nlquotes.com/"}');
+});

@@ -278,7 +278,13 @@ export function renderVideoHtml({
     url: canonical,
     ...(publishedDateTime ? { uploadDate: publishedDateTime } : {}),
     ...(isoDuration(durationSeconds) ? { duration: isoDuration(durationSeconds) } : {}),
-    ...(channel ? { creator: { '@type': 'Person', name: channel } } : {}),
+    ...(channel ? {
+      creator: {
+        '@type': 'Person',
+        name: channel,
+        url: site.channelUrls?.[channel] || `${siteBaseUrl}/`,
+      },
+    } : {}),
   };
 
   const relatedHtml = renderRelated(related, siteBaseUrl);

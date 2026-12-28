@@ -14,6 +14,12 @@ export function archiveLabels(tenant) {
 export function tenantPage(tenant) {
   const siteBaseUrl = 'https://' + tenant.hostnames[0];
   const { logo, logoFallback, favicon } = tenant.branding;
+  const channelUrls = {};
+  for (const ch of tenant.channels || []) {
+    if (!ch?.url) continue;
+    if (ch.dbValue) channelUrls[ch.dbValue] = ch.url;
+    if (ch.name) channelUrls[ch.name] = ch.url;
+  }
   return {
     siteBaseUrl,
     siteName: tenant.metadata?.siteName || tenant.displayName,
@@ -23,6 +29,7 @@ export function tenantPage(tenant) {
     logoFallbackPath: logoFallback,
     favicon,
     ogImage: new URL(tenant.metadata?.ogImage || logo, siteBaseUrl).href,
+    channelUrls,
   };
 }
 

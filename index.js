@@ -22,7 +22,7 @@ import { renderVideosHubHtml } from './utils/renderVideosHubHtml.js';
 import { isIndexableTopic, topicCacheDir, TOPIC_MIN_QUOTES } from './utils/topicPages.js';
 import { isAllowlistedTopic, allowlistedTopics } from './utils/topicAllowlist.js';
 import { normalizeTopicTerm, topicPath } from './utils/topicUrl.js';
-import { buildUrlset, buildSitemapIndex, chunk } from './utils/sitemap.js';
+import { buildUrlset, buildVideoUrlset, buildSitemapIndex, chunk } from './utils/sitemap.js';
 import { renderLlmsTxt } from './utils/renderHomeFallback.js';
 import { getSpaMetadata } from './utils/spaMetadata.js';
 import { renderSpaHtml } from './utils/renderSpaHtml.js';
@@ -56,8 +56,15 @@ const __dirname = path.dirname(__filename);
 const distDir = path.resolve(__dirname, 'dist');
 
 // A port is shared by all sites. Use the same selection for HTML and API calls.
-app.use((req, _res, next) => {
+app.use((req, res, next) => {
   req.tenant = pinnedTenant || detectTenant(req.get('host'));
+  // Consolidate www.<primary> onto the canonical apex hostname so search
+  // engines (especially Bing) don't split index/equity across both hosts.
+  const primaryHost = req.tenant?.hostnames?.[0]?.toLowerCase();
+  const reqHost = (req.get('host') || '').split(':')[0].toLowerCase();
+  if (primaryHost && reqHost === `www.${primaryHost}` && !req.path.startsWith('/api')) {
+    return res.redirect(301, `https://${primaryHost}${req.originalUrl}`);
+  }
   next();
 });
 
@@ -314,6 +321,7 @@ app.get('/sitemap-core.xml', async (req, res) => {
   sendXml(res, buildUrlset([
     { loc: `${base}/`, lastmod: corpusDate },
     { loc: `${base}/videos`, lastmod: corpusDate },
+    { loc: `${base}/stats`, lastmod: corpusDate },
     { loc: `${base}/changelog` },
     { loc: `${base}/privacy` },
     ...archives,
@@ -346,11 +354,29 @@ app.get(/^\/sitemap-videos-(\d+)\.xml$/, async (req, res) => {
       return res.status(404).type('xml').send('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>\n');
     }
     // lastmod is the video's upload date: the transcript is fixed once ingested,
-    // so this is the real "last changed" for the page.
-    sendXml(res, buildUrlset(chunks[index].map((v) => ({
-      loc: `${base}/video/${encodeURIComponent(v.videoId)}`,
-      lastmod: v.uploadDate,
-    }))));
+    // so this is the real "last changed" for the page. Include <video:video>
+    // tags so Google Search Console discovers videos from the sitemap.
+    const creator = req.tenant?.name || '';
+    sendXml(res, buildVideoUrlset(chunks[index].map((v) => {
+      const safeId = encodeURIComponent(v.videoId);
+      const title = v.title || 'Untitled video';
+      const lines = Number(v.quoteCount || 0).toLocaleString('en-US');
+      const description = `Full searchable transcript of ${creator ? `${creator}'s ` : ''}"${title}"`
+        + (v.gameName ? ` (${v.gameName})` : '')
+        + ` — ${lines} timestamped quotes.`;
+      return {
+        loc: `${base}/video/${safeId}`,
+        lastmod: v.uploadDate,
+        video: {
+          thumbnailLoc: `https://i.ytimg.com/vi/${safeId}/hqdefault.jpg`,
+          title,
+          description,
+          playerLoc: `https://www.youtube.com/embed/${safeId}`,
+          duration: v.durationSeconds,
+          publicationDate: v.uploadDate,
+        },
+      };
+    })));
   } catch (e) {
     console.error('Error building video sitemap:', e.message);
     sendXml(res, buildUrlset([]));
@@ -1277,7 +1303,9 @@ app.get('/video/:videoId', async (req, res, next) => {
     res.set('Cache-Control', 'public, max-age=3600').type('html').send(html);
   } catch (e) {
     console.error('Error rendering video page:', e);
-    next();
+    return res.status(503).set('Retry-After', '600').type('html')
+      .send('<!doctype html><meta charset="utf-8"><title>Temporarily unavailable</title>'
+        + '<p>This video transcript is temporarily unavailable. Please try again shortly.</p>');
   }
 });
 

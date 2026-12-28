@@ -61,6 +61,7 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
           game_name: 'Balatro',
           upload_date: '2026-10-15',
           quote_count: '420',
+          duration_seconds: '1842.6',
         },
       ],
     });
@@ -74,6 +75,7 @@ describe('quoteModel v2 normalized videos + quotes queries', () => {
         gameName: 'Balatro',
         uploadDate: '2026-10-15',
         quoteCount: 420,
+        durationSeconds: 1843,
       },
     ]);
     const [sql, params] = mockClient.query.mock.calls[0];

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import { ChannelRadioButton } from './ChannelRadioButton';
 import { Filters } from './Filters';
 import Disclaimer from './Disclaimer';
+import HomeArchiveLinks from './HomeArchiveLinks';
 import { Quotes } from './Quotes';
 import { PaginationButtons } from './PaginationButtons';
 import { Footer } from './Footer';
@@ -100,14 +100,6 @@ const SearchPage = ({
     handlePrefetchPage,
 }) => {
     const { theme, toggleTheme } = useTheme();
-    const [ready, setReady] = useState(false);
-
-    // The logo is preloaded. If it stalls, keep search usable anyway.
-    useEffect(() => {
-        if (ready) return;
-        const timeout = setTimeout(() => setReady(true), 500);
-        return () => clearTimeout(timeout);
-    }, [ready]);
     
     const searchPlaceholder = TENANT.texts?.searchPlaceholder || 'Search quotes...';
     const randomQuotesText = TENANT.texts?.randomQuotesButton || 'Random Quotes';
@@ -129,7 +121,10 @@ const SearchPage = ({
             : (quotes.length > 0 ? 'data' : 'empty');
 
     return (
-        <div className={styles.mainContainer} style={ready ? undefined : { display: 'none' }}>
+        <div className={styles.mainContainer}>
+            <h1 className={styles.srOnly}>
+                {TENANT.metadata?.title || `${TENANT.displayName} - Search ${TENANT.name} Quotes`}
+            </h1>
             <div className={styles.logoSection}>
                 <div className={styles.logoContainer} onClick={() => { window.scrollTo(0, 0); handleResetSearch(); }}>
                     <img 
@@ -138,12 +133,9 @@ const SearchPage = ({
                         width={156}
                         height={125}
                         fetchPriority="high"
-                        onLoad={() => setReady(true)}
                         onError={(e) => {
                             if (e.currentTarget.getAttribute('src') !== logoFallback) {
                                 e.currentTarget.src = logoFallback;
-                            } else {
-                                setReady(true);
                             }
                         }}
                     />
@@ -224,7 +216,10 @@ const SearchPage = ({
                 its own space (skeleton == real height, stale results stay
                 mounted), so loading never changes the page height (no CLS). */}
             {resultsState === 'idle' ? (
-                <Disclaimer />
+                <>
+                    <Disclaimer />
+                    <HomeArchiveLinks />
+                </>
             ) : (
                 <>
                     {/* The count line and the top pagination bar sit ABOVE the
